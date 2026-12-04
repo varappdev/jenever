@@ -1,4 +1,4 @@
-//! Resolving which Studio build to install.
+//! Resolving which Studio build to bootstrap.
 //!
 //! The Windows installer asks the client-settings service for the current
 //! `WindowsStudio64` build. When a non-production channel is configured it

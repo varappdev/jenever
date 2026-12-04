@@ -1,7 +1,7 @@
 //! The registry keys the Windows installer writes, all under
-//! `HKEY_CURRENT_USER`. Recorded from a real install under Wine.
+//! `HKEY_CURRENT_USER`. Recorded from the official installer under Wine.
 
-use crate::prefix::{RegFile, RegValue};
+use jenever_wine::registry::{RegFile, Value};
 
 const HKCU: &str = "HKEY_CURRENT_USER";
 
@@ -10,8 +10,8 @@ const HKCU: &str = "HKEY_CURRENT_USER";
 pub struct RegistryTarget<'a> {
     /// Deployment GUID, e.g. `version-7f4fdf0456f844a4`.
     pub version_guid: &'a str,
-    /// Windows path of the install folder.
-    pub install_dir: &'a str,
+    /// Windows path of the deployment folder.
+    pub deployment_dir: &'a str,
     /// Windows path of `RobloxStudioBeta.exe`.
     pub studio_exe: &'a str,
     /// Windows path of `RobloxStudioInstaller.exe`, if it was installed.
@@ -24,9 +24,9 @@ pub struct RegistryTarget<'a> {
     pub base_host: &'a str,
 }
 
-/// Builds the `.reg` file for an install.
+/// Builds the `.reg` file for a deployment.
 pub fn studio_keys(t: &RegistryTarget<'_>) -> RegFile {
-    use RegValue::{Dword, ExpandString, String as Str};
+    use Value::{Dword, ExpandString, String as Str};
     let s = |v: &str| Str(v.to_owned());
     let exe = t.studio_exe;
     let mut reg = RegFile::new();
@@ -34,63 +34,60 @@ pub fn studio_keys(t: &RegistryTarget<'_>) -> RegFile {
     // Place files.
     for ext in [".rbxl", ".rbxlx"] {
         reg.key(&format!(r"{HKCU}\Software\Classes\{ext}"))
-            .value(None, s("Roblox.Place"));
+            .set("", &s("Roblox.Place"));
         reg.key(&format!(
             r"{HKCU}\Software\Classes\{ext}\Roblox.Place\ShellNew"
         ));
     }
     reg.key(&format!(r"{HKCU}\Software\Classes\Roblox.Place"))
-        .value(None, s("Roblox Place"));
+        .set("", &s("Roblox Place"));
     reg.key(&format!(
         r"{HKCU}\Software\Classes\Roblox.Place\DefaultIcon"
     ))
-    .value(None, Str(format!("{exe},0")));
+    .set("", &Str(format!("{exe},0")));
     reg.key(&format!(r"{HKCU}\Software\Classes\Roblox.Place\shell\Open"))
-        .value(None, s("Open"));
+        .set("", &s("Open"));
     reg.key(&format!(
         r"{HKCU}\Software\Classes\Roblox.Place\shell\Open\command"
     ))
-    .value(None, Str(format!(r#""{exe}" "%1""#)));
+    .set("", &Str(format!(r#""{exe}" "%1""#)));
 
     // URL protocols used for launching from the website and for sign-in.
     for protocol in ["roblox-studio", "roblox-studio-auth"] {
         let base = format!(r"{HKCU}\Software\Classes\{protocol}");
         reg.key(&base)
-            .value(None, s("URL: Roblox Protocol"))
-            .value(Some("URL Protocol"), s(""));
-        reg.key(&format!(r"{base}\DefaultIcon")).value(None, s(exe));
+            .set("", &s("URL: Roblox Protocol"))
+            .set("URL Protocol", &s(""));
+        reg.key(&format!(r"{base}\DefaultIcon")).set("", &s(exe));
         reg.key(&format!(r"{base}\shell\open\command"))
-            .value(None, Str(format!(r#""{exe}" %1"#)))
-            .value(Some("version"), s(t.version_guid));
+            .set("", &Str(format!(r#""{exe}" %1"#)))
+            .set("version", &s(t.version_guid));
         reg.key(&format!(
             r"{HKCU}\Software\Microsoft\Internet Explorer\ProtocolExecute\{protocol}"
         ))
-        .value(Some("WarnOnOpen"), Dword(0));
+        .set("WarnOnOpen", &Dword(0));
     }
 
     // Environment record that Studio and the installer read back.
     let env = format!(r"{HKCU}\Software\ROBLOX Corporation\Environments\roblox-studio");
     reg.key(&env);
     if let Some(installer) = t.installer_exe {
-        reg.value(None, s(installer));
+        reg.set("", &s(installer));
     }
-    reg.value(Some("baseHost"), s(t.base_host))
-        .value(Some("clientExe"), s(exe))
-        .value(Some("version"), s(t.version_guid));
+    reg.set("baseHost", &s(t.base_host))
+        .set("clientExe", &s(exe))
+        .set("version", &s(t.version_guid));
     reg.key(&format!(r"{env}\Capabilities"))
-        .value(Some("ApplicationDescription"), s("Roblox Studio"))
-        .value(
-            Some("ApplicationIcon"),
-            ExpandString(format!(r#""{exe}",0"#)),
-        )
-        .value(Some("ApplicationName"), s("Roblox Studio"));
+        .set("ApplicationDescription", &s("Roblox Studio"))
+        .set("ApplicationIcon", &ExpandString(format!(r#""{exe}",0"#)))
+        .set("ApplicationName", &s("Roblox Studio"));
     reg.key(&format!(r"{env}\Capabilities\UrlAssociations"))
-        .value(Some("roblox-studio"), s("roblox-studio"))
-        .value(Some("roblox-studio-auth"), s("roblox-studio-auth"));
+        .set("roblox-studio", &s("roblox-studio"))
+        .set("roblox-studio-auth", &s("roblox-studio-auth"));
     reg.key(&format!(r"{HKCU}\Software\RegisteredApplications"))
-        .value(
-            Some("roblox-studio"),
-            s(r"SOFTWARE\ROBLOX Corporation\Environments\roblox-studio\Capabilities"),
+        .set(
+            "roblox-studio",
+            &s(r"SOFTWARE\ROBLOX Corporation\Environments\roblox-studio\Capabilities"),
         );
 
     // Add/Remove Programs entry. It needs the installer, which does the uninstall.
@@ -98,22 +95,19 @@ pub fn studio_keys(t: &RegistryTarget<'_>) -> RegFile {
         reg.key(&format!(
             r"{HKCU}\Software\Microsoft\Windows\CurrentVersion\Uninstall\roblox-studio"
         ))
-        .value(Some("Comments"), s(t.version_guid))
-        .value(Some("DisplayIcon"), Str(format!("{installer},0")))
-        .value(
-            Some("DisplayName"),
-            Str(format!("Roblox Studio for {}", t.user)),
+        .set("Comments", &s(t.version_guid))
+        .set("DisplayIcon", &Str(format!("{installer},0")))
+        .set("DisplayName", &Str(format!("Roblox Studio for {}", t.user)))
+        .set("InstallDate", &s(t.install_date))
+        .set("InstallLocation", &s(t.deployment_dir))
+        .set("NoModify", &Dword(1))
+        .set("NoRepair", &Dword(1))
+        .set("Publisher", &s("Roblox Corporation"))
+        .set(
+            "UninstallString",
+            &ExpandString(format!(r#""{installer}" -uninstall"#)),
         )
-        .value(Some("InstallDate"), s(t.install_date))
-        .value(Some("InstallLocation"), s(t.install_dir))
-        .value(Some("NoModify"), Dword(1))
-        .value(Some("NoRepair"), Dword(1))
-        .value(Some("Publisher"), s("Roblox Corporation"))
-        .value(
-            Some("UninstallString"),
-            ExpandString(format!(r#""{installer}" -uninstall"#)),
-        )
-        .value(Some("URLInfoAbout"), Str(format!("http://{}", t.base_host)));
+        .set("URLInfoAbout", &Str(format!("http://{}", t.base_host)));
     }
     reg
 }
@@ -155,7 +149,7 @@ mod tests {
     fn keys_point_at_studio() {
         let reg = studio_keys(&RegistryTarget {
             version_guid: "version-abc",
-            install_dir: r"C:\R\Versions\version-abc",
+            deployment_dir: r"C:\R\Versions\version-abc",
             studio_exe: r"C:\R\Versions\version-abc\RobloxStudioBeta.exe",
             installer_exe: None,
             user: "u",

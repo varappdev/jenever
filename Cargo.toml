@@ -1,12 +1,15 @@
 [workspace]
 resolver = "3"
-members = ["crates/jenever-installer"]
+members = ["crates/jenever-bootstrapper", "crates/jenever-wine"]
 
 [workspace.package]
 edition = "2024"
 license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
+# Our crates
+jenever-wine = { path = "crates/jenever-wine" }
+
 # Async
 futures = { version = "0.3.34", default-features = false, features = ["async-await", "std"] }
 tokio = { version = "1.54.1", features = ["full"] }
@@ -26,6 +29,9 @@ zip = { version = "9.6.0", default-features = false, features = ["deflate"] }
 # Errors and logging
 thiserror = "2.0.21"
 tracing = "0.1.44"
+
+# Testing
+tempfile = "3"
 
 # GUI
 iced = { version = "0.14.0", default-features = false, features = ["advanced", "advanced-shaping", "basic-shaping", "canvas", "crisp", "image", "linux-theme-detection", "thread-pool", "tiny-skia", "tokio", "wayland", "web-colors", "wgpu"] }

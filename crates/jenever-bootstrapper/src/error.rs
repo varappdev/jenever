@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-/// Errors produced while resolving, downloading or installing Roblox Studio.
+/// Errors produced while resolving, downloading or bootstrapping Roblox Studio.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("HTTP request to {url} failed: {source}")]
@@ -33,17 +33,11 @@ pub enum Error {
     #[error("archive {package} contains an unsafe path: {entry:?}")]
     UnsafeArchivePath { package: String, entry: String },
 
-    #[error("not a Wine prefix (missing drive_c): {0}")]
-    NotAPrefix(PathBuf),
+    #[error("could not find the Windows user's %LOCALAPPDATA% in {0}")]
+    NoLocalAppData(PathBuf),
 
-    #[error("could not determine the Wine user profile in {0}")]
-    NoWineUser(PathBuf),
-
-    #[error("`{command}` exited unsuccessfully ({status})")]
-    Wine {
-        command: String,
-        status: std::process::ExitStatus,
-    },
+    #[error(transparent)]
+    Wine(#[from] jenever_wine::Error),
 
     #[error("I/O error at {path}: {source}")]
     Io {
