@@ -18,12 +18,14 @@ use crate::config::{Config, Dirs, WineChoice};
 use crate::gin::{self, Release};
 use crate::jobs::{self, Event, Job};
 use crate::launcher::{self, Tool};
+use crate::mcp::{self, Client};
 use crate::desktop;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Overview,
     Tools,
+    Mcp,
     Settings,
 }
 
@@ -48,6 +50,17 @@ pub struct Status {
     pub webview2: bool,
     pub handler: bool,
     pub gin_installed: Vec<String>,
+    /// Whether the installed Studio has `StudioMCP.exe`.
+    pub mcp_server: bool,
+    pub mcp_clients: Vec<ClientStatus>,
+}
+
+/// An AI client, as the Studio MCP page shows it.
+#[derive(Debug, Clone, Copy)]
+pub struct ClientStatus {
+    pub client: Client,
+    pub available: bool,
+    pub added: bool,
 }
 
 pub struct RunningJob {
@@ -83,6 +96,8 @@ pub struct App {
     pub system_dark: Option<bool>,
     /// `jenever run`'s arguments, held until the colour scheme is known.
     pending_launch: Option<Vec<OsString>>,
+    /// AI clients the MCP server is being added to.
+    pub mcp_adding: Vec<Client>,
 }
 
 #[derive(Debug, Clone)]
@@ -106,6 +121,10 @@ pub enum Message {
     RunFile,
     FilePicked(Option<PathBuf>),
     OpenFolder(PathBuf),
+    OpenUrl(&'static str),
+    Copy(String),
+    McpAdd(Client),
+    McpAdded(Client, Result<(), String>),
 
     // Settings
     WineKind(WineKind),
@@ -185,6 +204,7 @@ impl App {
             confirm_delete: false,
             system_dark: None,
             pending_launch: None,
+            mcp_adding: Vec::new(),
         };
         // In launch mode, Studio starts once the colour scheme is known,
         // so the prefix gets the right theme first.
@@ -361,6 +381,39 @@ impl App {
                 Task::none()
             }
             Message::FilePicked(None) => Task::none(),
+            Message::OpenUrl(url) => {
+                if let Err(e) = open::that_detached(url) {
+                    self.error = Some(format!("Could not open {url}: {e}"));
+                }
+                Task::none()
+            }
+            Message::Copy(text) => {
+                self.notice = Some("Copied to the clipboard.".into());
+                iced::clipboard::write(text)
+            }
+            Message::McpAdd(client) => {
+                if self.mcp_adding.contains(&client) {
+                    return Task::none();
+                }
+                self.mcp_adding.push(client);
+                Task::perform(
+                    async move { client.add().await.map_err(|e| format!("{e:#}")) },
+                    move |result| Message::McpAdded(client, result),
+                )
+            }
+            Message::McpAdded(client, result) => {
+                self.mcp_adding.retain(|c| *c != client);
+                match result {
+                    Ok(()) => {
+                        self.error = None;
+                        self.notice = Some(format!(
+                            "Added Roblox Studio to {client}. Restart {client} to use it."
+                        ));
+                    }
+                    Err(e) => self.error = Some(format!("Could not add it to {client}: {e}")),
+                }
+                self.refresh()
+            }
             Message::OpenFolder(dir) => {
                 let _ = std::fs::create_dir_all(&dir);
                 if let Err(e) = open::that_detached(&dir) {
@@ -623,11 +676,24 @@ async fn load_status(config: Config) -> Status {
         None => None,
     };
     let handler = desktop::is_registered().await;
+    let mcp_clients = tokio::task::spawn_blocking(|| {
+        Client::ALL
+            .into_iter()
+            .map(|client| ClientStatus {
+                client,
+                available: client.is_available(),
+                added: client.is_added(),
+            })
+            .collect()
+    })
+    .await
+    .unwrap_or_default();
     let mut status = Status {
         wine: Some(wine),
         wine_version,
         handler,
         gin_installed,
+        mcp_clients,
         ..Status::default()
     };
     if let Some(prefix) = prefix {
@@ -650,6 +716,9 @@ async fn load_status(config: Config) -> Status {
                 .as_ref()
                 .and_then(|d| d.file_name())
                 .map(|n| n.to_string_lossy().into_owned());
+            status.mcp_server = dir
+                .as_ref()
+                .is_some_and(|d| d.join(mcp::STUDIO_MCP_EXE).is_file());
             status.studio_dir = dir;
         }
     }

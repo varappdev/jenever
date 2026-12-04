@@ -11,6 +11,7 @@ use super::{App, Message, Mode, Page, WineKind};
 use crate::config::{Dirs, WineChoice};
 use crate::jobs::{Job, mb};
 use crate::launcher::Tool;
+use crate::mcp;
 
 const CONTENT_WIDTH: f32 = 760.0;
 
@@ -22,6 +23,7 @@ impl App {
                 let page = match self.page {
                     Page::Overview => self.overview(),
                     Page::Tools => self.tools(),
+                    Page::Mcp => self.mcp(),
                     Page::Settings => self.settings(),
                 };
                 let body = column![self.banners(), page].spacing(16);
@@ -59,6 +61,7 @@ impl App {
             space().height(16),
             item("Overview", Page::Overview),
             item("Tools", Page::Tools),
+            item("Studio MCP", Page::Mcp),
             item("Settings", Page::Settings),
             space().height(Fill),
             state,
@@ -381,6 +384,128 @@ impl App {
                 ),
             ],
         ))
+        .into()
+    }
+
+    /// How to let AI clients use Studio's MCP server, with buttons that add
+    /// `jenever mcp` to the common ones.
+    fn mcp(&self) -> Element<'_, Message> {
+        let s = &self.status;
+        let server: Element<'_, Message> = if s.mcp_server {
+            badge("Available", true)
+        } else if s.studio.is_some() {
+            badge("Not in this Studio", false)
+        } else {
+            badge("Install Studio first", false)
+        };
+
+        let client_rows = s
+            .mcp_clients
+            .iter()
+            .map(|c| {
+                let adding = self.mcp_adding.contains(&c.client);
+                let control: Element<'_, Message> = if adding {
+                    text("Adding…").size(13).style(text::secondary).into()
+                } else {
+                    let add = button(if c.added { "Add again" } else { "Add" })
+                        .style(if c.added { button::secondary } else { button::primary })
+                        .on_press_maybe(c.available.then_some(Message::McpAdd(c.client)));
+                    let mut controls = row![].spacing(8).align_y(Center);
+                    if c.added {
+                        controls = controls.push(badge("Added", true));
+                    }
+                    controls.push(add).into()
+                };
+                let subtitle = if c.available {
+                    c.client.description()
+                } else {
+                    "Not found on this computer".into()
+                };
+                item(c.client.name(), &subtitle, control)
+            })
+            .collect();
+
+        let command = mcp::command_line();
+        let snippet = mcp::json_snippet();
+        let snippet_box = container(
+            column![
+                row![
+                    column![
+                        text("JSON settings").size(15),
+                        text("For clients that read an mcpServers list, such as Claude Desktop builds or Windsurf")
+                            .size(13)
+                            .style(text::secondary),
+                    ]
+                    .spacing(2)
+                    .width(Fill),
+                    button("Copy")
+                        .style(button::secondary)
+                        .on_press(Message::Copy(snippet.clone())),
+                ]
+                .spacing(16)
+                .align_y(Center),
+                container(text(snippet).size(13).font(iced::Font::MONOSPACE))
+                    .padding(12)
+                    .width(Fill)
+                    .style(|theme: &Theme| {
+                        container::Style::default()
+                            .background(theme.extended_palette().background.base.color)
+                            .border(Border::default().rounded(8))
+                    }),
+            ]
+            .spacing(10),
+        )
+        .padding([12, 16])
+        .into();
+
+        column![
+            text(
+                "Roblox Studio has an MCP server: AI assistants can use it to read and edit the \
+                 places open in Studio, run Luau, playtest and more. Jenever runs it inside the \
+                 prefix as `jenever mcp`, which any assistant on Linux can start."
+            )
+            .size(14)
+            .style(text::secondary),
+            group(
+                "Roblox Studio",
+                vec![
+                    item(
+                        "Turn the server on",
+                        "In Studio, open the Assistant, then … › Manage MCP Servers, and turn on \
+                         \"Enable Studio as MCP server\". A green dot there shows connected \
+                         assistants.",
+                        button("Roblox docs")
+                            .style(button::secondary)
+                            .on_press(Message::OpenUrl("https://create.roblox.com/docs/studio/mcp"))
+                            .into(),
+                    ),
+                    item("StudioMCP.exe", "The server, which ships with Studio", server),
+                ],
+            ),
+            group("Add to an assistant", client_rows),
+            group(
+                "Any other MCP client",
+                vec![
+                    item(
+                        "Command",
+                        &command,
+                        button("Copy")
+                            .style(button::secondary)
+                            .on_press(Message::Copy(command.clone()))
+                            .into(),
+                    ),
+                    snippet_box,
+                ],
+            ),
+            text(
+                "Assistants see and change what is open in Studio; only add ones you trust. \
+                 The command names this copy of Jenever, so add it again after moving Jenever. \
+                 Restart an assistant after adding the server to it."
+            )
+            .size(12)
+            .style(text::secondary),
+        ]
+        .spacing(20)
         .into()
     }
 
