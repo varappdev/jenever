@@ -12,6 +12,7 @@
 
 mod config;
 mod desktop;
+mod dxvk;
 mod gin;
 mod jobs;
 mod launcher;

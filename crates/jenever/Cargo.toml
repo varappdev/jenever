@@ -8,6 +8,7 @@ description = "Roblox Studio launcher for Linux"
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
+flate2.workspace = true
 futures.workspace = true
 iced.workspace = true
 jenever-bootstrapper.workspace = true

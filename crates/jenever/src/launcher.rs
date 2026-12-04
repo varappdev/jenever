@@ -31,6 +31,10 @@ pub fn prefix(config: &Config) -> Result<Prefix> {
         // Without DISPLAY nothing can fall back to X11 or XWayland.
         prefix = prefix.without_env("DISPLAY");
     }
+    if config.dxvk {
+        // DXVK otherwise writes its logs next to Studio's executable.
+        prefix = prefix.with_env("DXVK_LOG_PATH", Dirs::get().logs());
+    }
     Ok(prefix)
 }
 

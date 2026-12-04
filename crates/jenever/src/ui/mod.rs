@@ -19,7 +19,7 @@ use crate::gin::{self, Release};
 use crate::jobs::{self, Event, Job};
 use crate::launcher::{self, Tool};
 use crate::mcp::{self, Client};
-use crate::desktop;
+use crate::{desktop, dxvk};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -48,6 +48,8 @@ pub struct Status {
     pub studio: Option<String>,
     pub studio_dir: Option<PathBuf>,
     pub webview2: bool,
+    /// The DXVK version in the prefix.
+    pub dxvk: Option<String>,
     pub handler: bool,
     pub gin_installed: Vec<String>,
     /// Whether the installed Studio has `StudioMCP.exe`.
@@ -141,6 +143,7 @@ pub enum Message {
     ApplyChannel,
     UpdateOnLaunch(bool),
     Wayland(bool),
+    Dxvk(bool),
     CustomScale(bool),
     Scale(f32),
     ApplyDisplay,
@@ -557,6 +560,15 @@ impl App {
                 self.save();
                 self.apply_display()
             }
+            Message::Dxvk(on) => {
+                self.config.dxvk = on;
+                self.save();
+                if self.status.prefix_ready {
+                    self.start(Job::ApplyDxvk)
+                } else {
+                    Task::none()
+                }
+            }
             Message::CustomScale(on) => {
                 self.config.scale = on.then_some(1.0);
                 self.save();
@@ -644,6 +656,13 @@ impl App {
                                     Some(format!("Gin {} is installed and in use.", r.tag))
                                 }
                                 Job::InstallWebView2 => Some("WebView2 is installed.".into()),
+                                Job::UpdateDxvk => Some("DXVK is up to date.".into()),
+                                Job::ApplyDxvk => Some(if self.config.dxvk {
+                                    "DXVK is on. It takes effect the next time Studio starts."
+                                } else {
+                                    "DXVK is off; Studio will use Wine's wined3d."
+                                }
+                                .into()),
                                 Job::RepairPrefix => Some("The prefix was updated.".into()),
                                 Job::DeletePrefix => Some("The prefix was deleted.".into()),
                                 _ => None,
@@ -704,11 +723,13 @@ async fn load_status(config: Config) -> Status {
                 prefix.is_initialised(),
                 prefix.is_running(),
                 launcher::webview2_installed(&prefix),
+                dxvk::installed(&prefix),
                 dir,
             )
         })
         .await;
-        if let Ok((ready, running, webview2, dir)) = disk {
+        if let Ok((ready, running, webview2, dxvk, dir)) = disk {
+            status.dxvk = dxvk;
             status.prefix_ready = ready;
             status.prefix_running = running;
             status.webview2 = webview2;

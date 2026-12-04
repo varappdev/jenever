@@ -43,6 +43,8 @@ pub struct Config {
     /// Give Wine and Studio the desktop's light or dark mode when Studio
     /// starts.
     pub match_system_theme: bool,
+    /// Run Direct3D through DXVK (Vulkan) rather than Wine's wined3d.
+    pub dxvk: bool,
 }
 
 impl Default for Config {
@@ -55,6 +57,7 @@ impl Default for Config {
             scale: None,
             update_on_launch: true,
             match_system_theme: true,
+            dxvk: true,
         }
     }
 }
@@ -132,6 +135,11 @@ impl Dirs {
     /// Where downloaded Gin builds are unpacked, one folder each.
     pub fn runtimes(&self) -> PathBuf {
         self.data.join("runtimes")
+    }
+
+    /// Downloaded DXVK releases, one folder a version.
+    pub fn dxvk(&self) -> PathBuf {
+        self.data.join("dxvk")
     }
 
     pub fn logs(&self) -> PathBuf {

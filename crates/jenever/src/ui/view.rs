@@ -243,6 +243,26 @@ impl App {
                 )
                 .into()
         };
+        let (dxvk_value, dxvk_action): (String, Element<'_, Message>) =
+            match (&s.dxvk, self.config.dxvk) {
+                (Some(v), true) => (format!("Version {v}: Direct3D on Vulkan"), badge("On", true)),
+                (None, true) => (
+                    "Direct3D on Vulkan; installed during setup".into(),
+                    button("Install")
+                        .style(button::secondary)
+                        .on_press_maybe(
+                            (!busy && s.prefix_ready).then_some(Message::Start(Job::ApplyDxvk)),
+                        )
+                        .into(),
+                ),
+                (_, false) => (
+                    "Off: Direct3D goes through Wine's wined3d".into(),
+                    button("Settings")
+                        .style(button::secondary)
+                        .on_press(Message::Navigate(Page::Settings))
+                        .into(),
+                ),
+            };
         let handler_action: Element<'_, Message> = if s.handler {
             badge("Registered", true)
         } else {
@@ -283,6 +303,7 @@ impl App {
                         "Microsoft Edge WebView2, needed to sign in",
                         webview_action,
                     ),
+                    item("DXVK", &dxvk_value, dxvk_action),
                     item(
                         "Link handler",
                         "Open roblox-studio: and sign-in links with Jenever",
@@ -620,6 +641,12 @@ impl App {
             None => space().into(),
         };
 
+        let dxvk_version = match (&self.status.dxvk, self.config.dxvk) {
+            (Some(v), _) => format!("{v} is in the prefix; Update fetches the newest release"),
+            (None, true) => "Not in the prefix yet; Set up or the next launch adds it".into(),
+            (None, false) => "Off".into(),
+        };
+
         let wayland_note = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
             "Use Wine's Wayland driver, without X11 or XWayland"
         } else {
@@ -728,6 +755,25 @@ impl App {
                             .into(),
                     ),
                     scale_row,
+                    item(
+                        "DXVK",
+                        "Run Direct3D on Vulkan instead of Wine's wined3d. Usually faster; \
+                         turn it off if Studio's viewport is blank or glitches",
+                        toggler(self.config.dxvk)
+                            .on_toggle_maybe((!busy).then_some(Message::Dxvk))
+                            .into(),
+                    ),
+                    item(
+                        "DXVK version",
+                        &dxvk_version,
+                        button("Update")
+                            .style(button::secondary)
+                            .on_press_maybe(
+                                (!busy && self.config.dxvk && self.status.prefix_ready)
+                                    .then_some(Message::Start(Job::UpdateDxvk)),
+                            )
+                            .into(),
+                    ),
                     item(
                         "Match dark mode",
                         match self.system_dark {

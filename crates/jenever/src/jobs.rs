@@ -11,7 +11,7 @@ use futures::{Stream, StreamExt};
 use jenever_bootstrapper::Progress;
 
 use crate::config::{Config, WineChoice};
-use crate::{desktop, gin, launcher};
+use crate::{desktop, dxvk, gin, launcher};
 
 #[derive(Debug, Clone)]
 pub enum Job {
@@ -25,6 +25,10 @@ pub enum Job {
     UpdateStudio,
     InstallGin(gin::Release),
     InstallWebView2,
+    /// Downloads the newest DXVK and puts it in the prefix.
+    UpdateDxvk,
+    /// Puts DXVK in the prefix or takes it out, as the settings say.
+    ApplyDxvk,
     /// Applies the display settings to the prefix.
     ConfigurePrefix,
     /// Stops the prefix and runs `wineboot --update`.
@@ -45,6 +49,8 @@ impl Job {
             Job::UpdateStudio => "Updating Roblox Studio",
             Job::InstallGin(_) => "Downloading Gin",
             Job::InstallWebView2 => "Installing WebView2",
+            Job::UpdateDxvk => "Updating DXVK",
+            Job::ApplyDxvk => "Changing the Direct3D setting",
             Job::ConfigurePrefix => "Applying display settings",
             Job::RepairPrefix => "Repairing the prefix",
             Job::DeletePrefix => "Deleting the prefix",
@@ -181,6 +187,20 @@ async fn execute(
             launcher::install_webview2(&prefix, &dir).await?;
             Ok(None)
         }
+        Job::UpdateDxvk => {
+            let prefix = launcher::prefix(&config)?;
+            r.step("Finding the newest DXVK");
+            let release = dxvk::latest(&gin::client()).await?;
+            download_dxvk(&release, r).await?;
+            r.step(format!("Installing DXVK {}", release.version));
+            dxvk::install(&prefix, &release.version).await?;
+            Ok(None)
+        }
+        Job::ApplyDxvk => {
+            let prefix = launcher::prefix(&config)?;
+            sync_dxvk(&config, &prefix, r).await?;
+            Ok(None)
+        }
         Job::ConfigurePrefix => {
             let prefix = launcher::prefix(&config)?;
             r.step("Applying display settings");
@@ -235,6 +255,47 @@ async fn install_gin(release: &gin::Release, r: &Reporter) -> Result<String> {
     Ok(name)
 }
 
+async fn download_dxvk(release: &dxvk::Release, r: &Reporter) -> Result<()> {
+    r.step(format!("Downloading DXVK {}", release.version));
+    let last = AtomicU64::new(u64::MAX);
+    dxvk::download(&gin::client(), release, |done, total| {
+        let step = done * 200 / total.max(1);
+        if last.swap(step, Ordering::Relaxed) != step {
+            r.progress(
+                Some(done as f32 / total.max(1) as f32),
+                format!("{} of {}", mb(done), mb(total)),
+            );
+        }
+    })
+    .await
+}
+
+/// Puts DXVK in the prefix or takes it out, to match the settings. A
+/// prefix that already has it keeps its version; the newest download is
+/// used, or the newest release when there is none.
+async fn sync_dxvk(config: &Config, prefix: &jenever_wine::Prefix, r: &Reporter) -> Result<()> {
+    match (config.dxvk, dxvk::installed(prefix)) {
+        (true, None) => {
+            let version = match dxvk::downloaded().pop() {
+                Some(version) => version,
+                None => {
+                    r.step("Finding the newest DXVK");
+                    let release = dxvk::latest(&gin::client()).await?;
+                    download_dxvk(&release, r).await?;
+                    release.version
+                }
+            };
+            r.step(format!("Installing DXVK {version}"));
+            dxvk::install(prefix, &version).await
+        }
+        (false, Some(_)) => {
+            r.step("Removing DXVK");
+            dxvk::uninstall(prefix).await
+        }
+        _ => Ok(()),
+    }
+}
+
 /// What a fresh install, and each launch, goes through. Steps that are
 /// already done are skipped.
 async fn prepare(
@@ -265,6 +326,14 @@ async fn prepare(
     });
     if first_time || launch.is_none() {
         launcher::configure_prefix(config, &prefix).await?;
+    }
+
+    if let Err(e) = sync_dxvk(config, &prefix, r).await {
+        // Studio still runs on wined3d; a launch should not fail over it.
+        if launch.is_none() {
+            return Err(e);
+        }
+        tracing::warn!("DXVK: {e:#}");
     }
 
     let existing = launcher::current_deployment(config, &prefix);
