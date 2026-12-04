@@ -1,0 +1,17 @@
+[package]
+name = "jenever-installer"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+futures.workspace = true
+hex = "0.4.3"
+md-5 = "0.11.0"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream", "json"] }
+serde.workspace = true
+serde_json = "1.0.154"
+thiserror = "2.0.21"
+tokio = { workspace = true, features = ["fs", "process", "sync", "rt", "macros", "io-util"] }
+tracing = "0.1.44"
+zip = { version = "9.6.0", default-features = false, features = ["deflate"] }

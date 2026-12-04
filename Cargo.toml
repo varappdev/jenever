@@ -1,5 +1,6 @@
 [workspace]
 resolver = "3"
+members = ["crates/jenever-installer"]
 
 [workspace.package]
 edition = "2024"

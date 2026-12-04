@@ -1,6 +1,6 @@
 # Jevever
 
-Roblox studio launcher, leveraging [gin](https://github.com/varappdev/gin)
+Roblox studio launcher for Linux, leveraging [gin](https://github.com/varappdev/gin)
 
 ## License
 
