@@ -1,0 +1,17 @@
+[workspace]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+# Async
+futures = { version = "0.3.34", default-features = false, features = ["async-await", "std"] }
+tokio = { version = "1.54.1", features = ["full"] }
+
+# Serde and friends
+serde = { version = "1.0.229", features = ["derive"] }
+
+# GUI
+iced = { version = "0.14.0", default-features = false, features = ["advanced", "advanced-shaping", "basic-shaping", "canvas", "crisp", "image", "linux-theme-detection", "thread-pool", "tiny-skia", "tokio", "wayland", "web-colors", "wgpu"] }
