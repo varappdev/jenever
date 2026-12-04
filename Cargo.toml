@@ -13,6 +13,19 @@ tokio = { version = "1.54.1", features = ["full"] }
 
 # Serde and friends
 serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+
+# Networking
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream", "json"] }
+
+# Encoding, hashing and archives
+hex = "0.4.3"
+md-5 = "0.11.0"
+zip = { version = "9.6.0", default-features = false, features = ["deflate"] }
+
+# Errors and logging
+thiserror = "2.0.21"
+tracing = "0.1.44"
 
 # GUI
 iced = { version = "0.14.0", default-features = false, features = ["advanced", "advanced-shaping", "basic-shaping", "canvas", "crisp", "image", "linux-theme-detection", "thread-pool", "tiny-skia", "tokio", "wayland", "web-colors", "wgpu"] }
