@@ -1,0 +1,657 @@
+//! The iced interface: one prefix, Studio in it, and Wine's tools.
+//!
+//! Two modes share the same state:
+//! - the manager, the full window with Overview, Tools and Settings;
+//! - the launch splash, a small window `jenever run` opens to show updates
+//!   while Studio starts, which closes once Studio is running.
+
+mod view;
+
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::time::Duration;
+
+use iced::task::Handle;
+use iced::{Subscription, Task};
+
+use crate::config::{Config, Dirs, WineChoice};
+use crate::gin::{self, Release};
+use crate::jobs::{self, Event, Job};
+use crate::launcher::{self, Tool};
+use crate::desktop;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    Overview,
+    Tools,
+    Settings,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Mode {
+    Manager,
+    /// Started by `jenever run`; holds Studio's arguments.
+    Launch(Vec<OsString>),
+}
+
+/// What the overview shows, read from disk.
+#[derive(Debug, Clone, Default)]
+pub struct Status {
+    /// The Wine build, or why there is none.
+    pub wine: Option<Result<String, String>>,
+    pub wine_version: Option<String>,
+    pub prefix_ready: bool,
+    pub prefix_running: bool,
+    /// The deployment folder name (`version-…`).
+    pub studio: Option<String>,
+    pub studio_dir: Option<PathBuf>,
+    pub webview2: bool,
+    pub handler: bool,
+    pub gin_installed: Vec<String>,
+}
+
+pub struct RunningJob {
+    pub job: Job,
+    pub step: String,
+    pub fraction: Option<f32>,
+    pub detail: String,
+    handle: Handle,
+}
+
+/// Text fields that are edited before they are applied.
+#[derive(Debug, Clone, Default)]
+pub struct Drafts {
+    pub custom_wine: String,
+    pub prefix: String,
+    pub channel: String,
+}
+
+pub struct App {
+    pub mode: Mode,
+    pub page: Page,
+    pub config: Config,
+    pub drafts: Drafts,
+    pub status: Status,
+    pub job: Option<RunningJob>,
+    pub error: Option<String>,
+    pub notice: Option<String>,
+    /// The newest Gin release: not asked yet, being asked, or the answer.
+    pub gin_latest: Option<Result<Option<Release>, String>>,
+    pub studio_running: bool,
+    pub confirm_delete: bool,
+    /// The desktop's colour scheme: dark, light, or not known (yet).
+    pub system_dark: Option<bool>,
+    /// `jenever run`'s arguments, held until the colour scheme is known.
+    pending_launch: Option<Vec<OsString>>,
+}
+
+#[derive(Debug, Clone)]
+pub enum Message {
+    Navigate(Page),
+    SystemTheme(iced::theme::Mode),
+    MatchSystemTheme(bool),
+    StatusLoaded(Box<Status>),
+    Tick,
+    GinLatest(Result<Option<Release>, String>),
+    CheckGin,
+
+    Start(Job),
+    Cancel,
+    Job(Event),
+    DismissError,
+    DismissNotice,
+
+    Launch,
+    RunTool(Tool),
+    RunFile,
+    FilePicked(Option<PathBuf>),
+    OpenFolder(PathBuf),
+
+    // Settings
+    WineKind(WineKind),
+    GinVersion(String),
+    CustomWineInput(String),
+    BrowseWine,
+    WinePicked(Option<PathBuf>),
+    ApplyCustomWine,
+    PrefixInput(String),
+    BrowsePrefix,
+    PrefixPicked(Option<PathBuf>),
+    ApplyPrefix,
+    ChannelInput(String),
+    ApplyChannel,
+    UpdateOnLaunch(bool),
+    Wayland(bool),
+    CustomScale(bool),
+    Scale(f32),
+    ApplyDisplay,
+    AskDelete(bool),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WineKind {
+    Gin,
+    Custom,
+    System,
+}
+
+impl WineKind {
+    pub const ALL: [WineKind; 3] = [WineKind::Gin, WineKind::Custom, WineKind::System];
+
+    pub fn of(choice: &WineChoice) -> Self {
+        match choice {
+            WineChoice::Gin { .. } => WineKind::Gin,
+            WineChoice::Custom { .. } => WineKind::Custom,
+            WineChoice::System => WineKind::System,
+        }
+    }
+}
+
+impl std::fmt::Display for WineKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            WineKind::Gin => "Gin (downloaded by Jenever)",
+            WineKind::Custom => "Another Wine build",
+            WineKind::System => "System Wine",
+        })
+    }
+}
+
+impl App {
+    pub fn new(mode: Mode) -> (Self, Task<Message>) {
+        let (config, error) = match Config::load() {
+            Ok(c) => (c, None),
+            Err(e) => (Config::default(), Some(format!("{e:#}; using the defaults"))),
+        };
+        let drafts = Drafts {
+            custom_wine: match &config.wine {
+                WineChoice::Custom { path } => path.display().to_string(),
+                _ => String::new(),
+            },
+            prefix: config.prefix.display().to_string(),
+            channel: config.channel.clone(),
+        };
+        let mut app = App {
+            mode: mode.clone(),
+            page: Page::Overview,
+            config,
+            drafts,
+            status: Status::default(),
+            job: None,
+            error,
+            notice: None,
+            gin_latest: None,
+            studio_running: false,
+            confirm_delete: false,
+            system_dark: None,
+            pending_launch: None,
+        };
+        // In launch mode, Studio starts once the colour scheme is known,
+        // so the prefix gets the right theme first.
+        let first = match mode {
+            Mode::Launch(args) => {
+                app.pending_launch = Some(args);
+                Task::none()
+            }
+            Mode::Manager => app.check_gin(),
+        };
+        let theme = iced::system::theme().map(Message::SystemTheme);
+        let refresh = app.refresh();
+        (app, Task::batch([refresh, theme, first]))
+    }
+
+    pub fn title(&self) -> String {
+        match &self.mode {
+            Mode::Launch(_) => "Roblox Studio".into(),
+            Mode::Manager => "Jenever".into(),
+        }
+    }
+
+    pub fn subscription(&self) -> Subscription<Message> {
+        Subscription::batch([
+            iced::time::every(Duration::from_secs(3)).map(|_| Message::Tick),
+            iced::system::theme_changes().map(Message::SystemTheme),
+        ])
+    }
+
+    fn refresh(&self) -> Task<Message> {
+        let config = self.config.clone();
+        Task::perform(load_status(config), |s| Message::StatusLoaded(Box::new(s)))
+    }
+
+    fn check_gin(&mut self) -> Task<Message> {
+        Task::perform(
+            async { gin::latest(&gin::client()).await.map_err(|e| format!("{e:#}")) },
+            Message::GinLatest,
+        )
+    }
+
+    fn save(&mut self) {
+        if let Err(e) = self.config.save() {
+            self.error = Some(format!("Could not save settings: {e:#}"));
+        }
+    }
+
+    fn start(&mut self, job: Job) -> Task<Message> {
+        if self.job.is_some() {
+            return Task::none();
+        }
+        self.error = None;
+        self.notice = None;
+        let (task, handle) =
+            Task::run(
+                jobs::run(job.clone(), self.config.clone(), self.system_dark),
+                Message::Job,
+            )
+            .abortable();
+        self.job = Some(RunningJob {
+            step: job.title().into(),
+            job,
+            fraction: None,
+            detail: String::new(),
+            handle,
+        });
+        task
+    }
+
+    pub fn update(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::Navigate(page) => {
+                self.page = page;
+                self.confirm_delete = false;
+                Task::none()
+            }
+            Message::SystemTheme(mode) => {
+                self.system_dark = match mode {
+                    iced::theme::Mode::Dark => Some(true),
+                    iced::theme::Mode::Light => Some(false),
+                    iced::theme::Mode::None => None,
+                };
+                match self.pending_launch.take() {
+                    Some(args) => self.start(Job::Prepare {
+                        launch: Some(args),
+                        register: false,
+                    }),
+                    None => Task::none(),
+                }
+            }
+            Message::MatchSystemTheme(on) => {
+                self.config.match_system_theme = on;
+                self.save();
+                Task::none()
+            }
+            Message::StatusLoaded(status) => {
+                self.status = *status;
+                Task::none()
+            }
+            Message::Tick => {
+                // Cheap: one socket connect. The rest is refreshed after jobs.
+                if let Ok(prefix) = launcher::prefix(&self.config) {
+                    self.status.prefix_running = prefix.is_running();
+                }
+                Task::none()
+            }
+            Message::CheckGin => {
+                self.gin_latest = None;
+                self.check_gin()
+            }
+            Message::GinLatest(result) => {
+                self.gin_latest = Some(result);
+                Task::none()
+            }
+
+            Message::Start(job) => self.start(job),
+            Message::Cancel => {
+                if let Some(job) = self.job.take() {
+                    job.handle.abort();
+                    self.notice = Some(format!("{} was cancelled.", job.job.title()));
+                }
+                if matches!(self.mode, Mode::Launch(_)) {
+                    return iced::exit();
+                }
+                self.refresh()
+            }
+            Message::Job(event) => self.on_job_event(event),
+            Message::DismissError => {
+                self.error = None;
+                Task::none()
+            }
+            Message::DismissNotice => {
+                self.notice = None;
+                Task::none()
+            }
+
+            Message::Launch => self.start(Job::Prepare {
+                launch: Some(Vec::new()),
+                register: false,
+            }),
+            Message::RunTool(tool) => {
+                match launcher::prefix(&self.config).and_then(|p| launcher::run_tool(&p, tool)) {
+                    Ok(()) => self.notice = Some(format!("Started {}.", tool.name())),
+                    Err(e) => self.error = Some(format!("{e:#}")),
+                }
+                Task::none()
+            }
+            Message::RunFile => {
+                let start = self.config.prefix.join("drive_c");
+                Task::perform(
+                    async move {
+                        rfd::AsyncFileDialog::new()
+                            .set_title("Run a program in the prefix")
+                            .add_filter("Windows programs", &["exe", "msi", "bat", "lnk"])
+                            .add_filter("All files", &["*"])
+                            .set_directory(start)
+                            .pick_file()
+                            .await
+                            .map(|f| f.path().to_owned())
+                    },
+                    Message::FilePicked,
+                )
+            }
+            Message::FilePicked(Some(file)) => {
+                match launcher::prefix(&self.config).and_then(|p| launcher::run_file(&p, &file)) {
+                    Ok(()) => {
+                        self.notice = Some(format!(
+                            "Started {}.",
+                            file.file_name().unwrap_or_default().to_string_lossy()
+                        ))
+                    }
+                    Err(e) => self.error = Some(format!("{e:#}")),
+                }
+                Task::none()
+            }
+            Message::FilePicked(None) => Task::none(),
+            Message::OpenFolder(dir) => {
+                let _ = std::fs::create_dir_all(&dir);
+                if let Err(e) = open::that_detached(&dir) {
+                    self.error = Some(format!("Could not open {}: {e}", dir.display()));
+                }
+                Task::none()
+            }
+
+            Message::WineKind(kind) => {
+                if WineKind::of(&self.config.wine) == kind {
+                    return Task::none();
+                }
+                match kind {
+                    WineKind::Gin => {
+                        self.config.wine = WineChoice::Gin {
+                            version: self.status.gin_installed.last().cloned(),
+                        }
+                    }
+                    WineKind::System => self.config.wine = WineChoice::System,
+                    WineKind::Custom => {
+                        // Show the path field straight away, even before a
+                        // path is given or when the remembered one is wrong.
+                        let path = PathBuf::from(expand_tilde(self.drafts.custom_wine.trim()));
+                        self.config.wine = WineChoice::Custom { path };
+                        if self.drafts.custom_wine.trim().is_empty() {
+                            return Task::none();
+                        }
+                        return self.update(Message::ApplyCustomWine);
+                    }
+                }
+                self.save();
+                self.refresh()
+            }
+            Message::GinVersion(version) => {
+                self.config.wine = WineChoice::Gin {
+                    version: Some(version),
+                };
+                self.save();
+                self.refresh()
+            }
+            Message::CustomWineInput(s) => {
+                self.drafts.custom_wine = s;
+                Task::none()
+            }
+            Message::BrowseWine => Task::perform(
+                async {
+                    rfd::AsyncFileDialog::new()
+                        .set_title("Choose a Wine build folder")
+                        .pick_folder()
+                        .await
+                        .map(|f| f.path().to_owned())
+                },
+                Message::WinePicked,
+            ),
+            Message::WinePicked(Some(path)) => {
+                self.drafts.custom_wine = path.display().to_string();
+                self.update(Message::ApplyCustomWine)
+            }
+            Message::WinePicked(None) => Task::none(),
+            Message::ApplyCustomWine => {
+                let path = PathBuf::from(expand_tilde(self.drafts.custom_wine.trim()));
+                // Kept even when it is wrong, so the path field stays on
+                // screen to be corrected; the error says what is missing.
+                let check = jenever_wine::WineRuntime::from_path(&path);
+                self.config.wine = WineChoice::Custom { path };
+                self.save();
+                match check {
+                    Ok(_) => {
+                        self.error = None;
+                        self.notice = Some("Wine build changed.".into());
+                    }
+                    Err(e) => {
+                        self.notice = None;
+                        self.error = Some(format!(
+                            "{e}. Choose the build folder (with wine and server/wineserver), \
+                             an install's root (with bin/), or the wine binary."
+                        ));
+                    }
+                }
+                self.refresh()
+            }
+            Message::PrefixInput(s) => {
+                self.drafts.prefix = s;
+                Task::none()
+            }
+            Message::BrowsePrefix => Task::perform(
+                async {
+                    rfd::AsyncFileDialog::new()
+                        .set_title("Choose the prefix folder")
+                        .pick_folder()
+                        .await
+                        .map(|f| f.path().to_owned())
+                },
+                Message::PrefixPicked,
+            ),
+            Message::PrefixPicked(Some(path)) => {
+                self.drafts.prefix = path.display().to_string();
+                self.update(Message::ApplyPrefix)
+            }
+            Message::PrefixPicked(None) => Task::none(),
+            Message::ApplyPrefix => {
+                let path = PathBuf::from(expand_tilde(self.drafts.prefix.trim()));
+                if !path.is_absolute() {
+                    self.error = Some("The prefix needs an absolute path.".into());
+                    return Task::none();
+                }
+                self.config.prefix = path;
+                self.drafts.prefix = self.config.prefix.display().to_string();
+                self.save();
+                self.notice = Some(
+                    "Prefix location changed. The old prefix was left where it was.".into(),
+                );
+                self.refresh()
+            }
+            Message::ChannelInput(s) => {
+                self.drafts.channel = s;
+                Task::none()
+            }
+            Message::ApplyChannel => {
+                let channel = self.drafts.channel.trim();
+                self.config.channel = if channel.is_empty() {
+                    "production".into()
+                } else {
+                    channel.into()
+                };
+                self.drafts.channel = self.config.channel.clone();
+                self.save();
+                self.notice = Some(format!(
+                    "Channel set to {}. Update Studio to switch builds.",
+                    self.config.channel
+                ));
+                Task::none()
+            }
+            Message::UpdateOnLaunch(on) => {
+                self.config.update_on_launch = on;
+                self.save();
+                Task::none()
+            }
+            Message::Wayland(on) => {
+                self.config.wayland = on;
+                self.save();
+                self.apply_display()
+            }
+            Message::CustomScale(on) => {
+                self.config.scale = on.then_some(1.0);
+                self.save();
+                self.apply_display()
+            }
+            Message::Scale(scale) => {
+                self.config.scale = Some((scale * 4.0).round() / 4.0);
+                Task::none()
+            }
+            Message::ApplyDisplay => {
+                self.save();
+                self.apply_display()
+            }
+            Message::AskDelete(ask) => {
+                self.confirm_delete = ask;
+                Task::none()
+            }
+        }
+    }
+
+    /// Writes the display settings into an existing prefix right away.
+    fn apply_display(&mut self) -> Task<Message> {
+        if self.status.prefix_ready {
+            self.start(Job::ConfigurePrefix)
+        } else {
+            Task::none()
+        }
+    }
+
+    fn on_job_event(&mut self, event: Event) -> Task<Message> {
+        match event {
+            Event::Step(step) => {
+                if let Some(job) = &mut self.job {
+                    job.step = step;
+                    job.fraction = None;
+                    job.detail.clear();
+                }
+                Task::none()
+            }
+            Event::Progress(fraction, detail) => {
+                if let Some(job) = &mut self.job {
+                    job.fraction = fraction;
+                    job.detail = detail;
+                }
+                Task::none()
+            }
+            Event::GinInstalled(name) => {
+                self.config.wine = WineChoice::Gin {
+                    version: Some(name),
+                };
+                self.save();
+                Task::none()
+            }
+            Event::StudioStarted => {
+                self.studio_running = true;
+                if matches!(self.mode, Mode::Launch(_)) {
+                    // Studio carries on without us.
+                    return iced::exit();
+                }
+                Task::none()
+            }
+            Event::StudioExited(code) => {
+                self.studio_running = false;
+                if let Some(code) = code.filter(|c| *c != 0) {
+                    self.notice = Some(format!(
+                        "Roblox Studio exited with code {code}. Its log is in {}.",
+                        Dirs::get().logs().display()
+                    ));
+                }
+                Task::none()
+            }
+            Event::Finished(result) => {
+                let job = self.job.take();
+                match result {
+                    Ok(()) => {
+                        self.confirm_delete = false;
+                        if let Some(job) = job {
+                            self.notice = match job.job {
+                                Job::Prepare { launch: None, .. } => {
+                                    Some("Roblox Studio is ready.".into())
+                                }
+                                Job::Prepare { .. } => None,
+                                Job::UpdateStudio => Some("Roblox Studio is up to date.".into()),
+                                Job::InstallGin(r) => {
+                                    Some(format!("Gin {} is installed and in use.", r.tag))
+                                }
+                                Job::InstallWebView2 => Some("WebView2 is installed.".into()),
+                                Job::RepairPrefix => Some("The prefix was updated.".into()),
+                                Job::DeletePrefix => Some("The prefix was deleted.".into()),
+                                _ => None,
+                            };
+                        }
+                    }
+                    Err(e) => self.error = Some(e),
+                }
+                self.refresh()
+            }
+        }
+    }
+}
+
+fn expand_tilde(s: &str) -> String {
+    match (s.strip_prefix('~'), std::env::var("HOME")) {
+        (Some(rest), Ok(home)) if rest.is_empty() || rest.starts_with('/') => home + rest,
+        _ => s.to_owned(),
+    }
+}
+
+async fn load_status(config: Config) -> Status {
+    let gin_installed = gin::installed();
+    let (wine, prefix) = match launcher::prefix(&config) {
+        Ok(p) => (Ok(p.runtime().wine().display().to_string()), Some(p)),
+        Err(e) => (Err(format!("{e:#}")), None),
+    };
+    let wine_version = match &prefix {
+        Some(p) => p.runtime().version().await.ok(),
+        None => None,
+    };
+    let handler = desktop::is_registered().await;
+    let mut status = Status {
+        wine: Some(wine),
+        wine_version,
+        handler,
+        gin_installed,
+        ..Status::default()
+    };
+    if let Some(prefix) = prefix {
+        let config = config.clone();
+        let disk = tokio::task::spawn_blocking(move || {
+            let dir = launcher::current_deployment(&config, &prefix);
+            (
+                prefix.is_initialised(),
+                prefix.is_running(),
+                launcher::webview2_installed(&prefix),
+                dir,
+            )
+        })
+        .await;
+        if let Ok((ready, running, webview2, dir)) = disk {
+            status.prefix_ready = ready;
+            status.prefix_running = running;
+            status.webview2 = webview2;
+            status.studio = dir
+                .as_ref()
+                .and_then(|d| d.file_name())
+                .map(|n| n.to_string_lossy().into_owned());
+            status.studio_dir = dir;
+        }
+    }
+    status
+}

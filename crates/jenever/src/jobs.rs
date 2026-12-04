@@ -1,0 +1,323 @@
+//! Long-running work (downloads, setup, launching Studio) as streams of
+//! events the UI can show.
+
+use std::ffi::OsString;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use anyhow::{Context, Result};
+use futures::channel::mpsc;
+use futures::{Stream, StreamExt};
+use jenever_bootstrapper::Progress;
+
+use crate::config::{Config, WineChoice};
+use crate::{desktop, gin, launcher};
+
+#[derive(Debug, Clone)]
+pub enum Job {
+    /// Everything Studio needs: Gin, the prefix, Studio, WebView2 and,
+    /// with `register`, the link handler. Then starts Studio with `launch`.
+    Prepare {
+        launch: Option<Vec<OsString>>,
+        register: bool,
+    },
+    /// Downloads the newest Studio even if Studio would start without it.
+    UpdateStudio,
+    InstallGin(gin::Release),
+    InstallWebView2,
+    /// Applies the display settings to the prefix.
+    ConfigurePrefix,
+    /// Stops the prefix and runs `wineboot --update`.
+    RepairPrefix,
+    DeletePrefix,
+    RegisterHandler,
+    UnregisterHandler,
+    StopPrefix,
+}
+
+impl Job {
+    pub fn title(&self) -> &'static str {
+        match self {
+            Job::Prepare {
+                launch: Some(_), ..
+            } => "Starting Roblox Studio",
+            Job::Prepare { launch: None, .. } => "Setting up",
+            Job::UpdateStudio => "Updating Roblox Studio",
+            Job::InstallGin(_) => "Downloading Gin",
+            Job::InstallWebView2 => "Installing WebView2",
+            Job::ConfigurePrefix => "Applying display settings",
+            Job::RepairPrefix => "Repairing the prefix",
+            Job::DeletePrefix => "Deleting the prefix",
+            Job::RegisterHandler => "Adding desktop entries",
+            Job::UnregisterHandler => "Removing desktop entries",
+            Job::StopPrefix => "Stopping Wine",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum Event {
+    /// A new step began.
+    Step(String),
+    /// Progress through the current step: a fraction, if known, and text.
+    Progress(Option<f32>, String),
+    /// A Gin build was installed and is now the runtime.
+    GinInstalled(String),
+    /// Studio was started; the job is done but its stream stays open
+    /// until Studio exits.
+    StudioStarted,
+    StudioExited(Option<i32>),
+    Finished(Result<(), String>),
+}
+
+#[derive(Clone)]
+struct Reporter(mpsc::UnboundedSender<Event>);
+
+impl Reporter {
+    fn send(&self, event: Event) {
+        let _ = self.0.unbounded_send(event);
+    }
+    fn step(&self, text: impl Into<String>) {
+        self.send(Event::Step(text.into()));
+    }
+    fn progress(&self, fraction: Option<f32>, text: impl Into<String>) {
+        self.send(Event::Progress(fraction, text.into()));
+    }
+
+    /// A bootstrapper progress callback that reports at most every 0.5 %.
+    fn studio_progress(&self) -> impl Fn(Progress) + Send + Sync + 'static {
+        let this = self.clone();
+        let last = Arc::new(AtomicU64::new(u64::MAX));
+        move |p| match p {
+            Progress::ResolvingVersion => this.progress(None, "Looking for the newest version"),
+            Progress::Resolved(v) => this.progress(
+                None,
+                format!("Version {} ({})", v.version.version, v.version.client_version_upload),
+            ),
+            Progress::UpToDate => this.progress(Some(1.0), "Already up to date"),
+            Progress::FetchingManifest => this.progress(None, "Reading the package list"),
+            Progress::Downloading { done, total } => {
+                let step = done * 200 / total.max(1);
+                if last.swap(step, Ordering::Relaxed) != step {
+                    this.progress(
+                        Some(done as f32 / total.max(1) as f32),
+                        format!("Downloading: {} of {}", mb(done), mb(total)),
+                    );
+                }
+            }
+            Progress::Extracted {
+                package,
+                done,
+                total,
+            } => {
+                tracing::debug!("unpacked {package}");
+                this.progress(None, format!("Downloaded and unpacked {done} of {total} packages"))
+            }
+            Progress::Registering => this.progress(None, "Registering Studio in the prefix"),
+            Progress::RemovingOldVersions => this.progress(None, "Removing older versions"),
+            Progress::Done => {}
+        }
+    }
+}
+
+pub fn mb(bytes: u64) -> String {
+    format!("{:.0} MB", bytes as f64 / 1_000_000.0)
+}
+
+/// Runs a job; its events end with [`Event::Finished`] (and, after
+/// launching Studio, [`Event::StudioExited`]). `dark` is the desktop's
+/// colour scheme, if known.
+pub fn run(job: Job, config: Config, dark: Option<bool>) -> impl Stream<Item = Event> {
+    let (tx, rx) = mpsc::unbounded();
+    let reporter = Reporter(tx);
+    let work = async move {
+        let result = execute(job, config, dark, &reporter).await;
+        match result {
+            Ok(Some(mut child)) => {
+                reporter.send(Event::Finished(Ok(())));
+                reporter.send(Event::StudioStarted);
+                let code = child.wait().await.ok().and_then(|s| s.code());
+                reporter.send(Event::StudioExited(code));
+            }
+            Ok(None) => reporter.send(Event::Finished(Ok(()))),
+            Err(e) => {
+                tracing::error!("{e:#}");
+                reporter.send(Event::Finished(Err(format!("{e:#}"))));
+            }
+        }
+    };
+    // Every event goes through the channel so they keep their order; the
+    // work itself yields nothing.
+    futures::stream::select(rx, futures::stream::once(work).filter_map(|()| async { None }))
+}
+
+async fn execute(
+    job: Job,
+    mut config: Config,
+    dark: Option<bool>,
+    r: &Reporter,
+) -> Result<Option<tokio::process::Child>> {
+    match job {
+        Job::Prepare { launch, register } => {
+            prepare(&mut config, launch, register, dark, r).await
+        }
+        Job::UpdateStudio => {
+            let prefix = launcher::prefix(&config)?;
+            r.step("Updating Roblox Studio");
+            launcher::configure_prefix(&config, &prefix).await?;
+            launcher::bootstrap(&config, &prefix, r.studio_progress()).await?;
+            Ok(None)
+        }
+        Job::InstallGin(release) => {
+            install_gin(&release, r).await?;
+            Ok(None)
+        }
+        Job::InstallWebView2 => {
+            let prefix = launcher::prefix(&config)?;
+            let dir = launcher::current_deployment(&config, &prefix)
+                .context("install Roblox Studio first; WebView2 comes with it")?;
+            r.step("Installing WebView2");
+            r.progress(None, "Running Microsoft's setup; this takes a minute");
+            launcher::install_webview2(&prefix, &dir).await?;
+            Ok(None)
+        }
+        Job::ConfigurePrefix => {
+            let prefix = launcher::prefix(&config)?;
+            r.step("Applying display settings");
+            launcher::configure_prefix(&config, &prefix).await?;
+            Ok(None)
+        }
+        Job::RepairPrefix => {
+            let prefix = launcher::prefix(&config)?;
+            r.step("Stopping Wine");
+            prefix.kill().await?;
+            r.step("Updating the prefix (wineboot)");
+            launcher::configure_prefix(&config, &prefix).await?;
+            prefix.update().await?;
+            Ok(None)
+        }
+        Job::DeletePrefix => {
+            r.step("Deleting the prefix");
+            launcher::delete_prefix(&config).await?;
+            Ok(None)
+        }
+        Job::RegisterHandler => {
+            desktop::register().await?;
+            Ok(None)
+        }
+        Job::UnregisterHandler => {
+            desktop::unregister().await?;
+            Ok(None)
+        }
+        Job::StopPrefix => {
+            let prefix = launcher::prefix(&config)?;
+            r.step("Stopping everything running in the prefix");
+            prefix.kill().await?;
+            Ok(None)
+        }
+    }
+}
+
+async fn install_gin(release: &gin::Release, r: &Reporter) -> Result<String> {
+    r.step(format!("Downloading Gin {}", release.tag));
+    let last = AtomicU64::new(u64::MAX);
+    let name = gin::install(&gin::client(), release, |done, total| {
+        let step = done * 200 / total.max(1);
+        if last.swap(step, Ordering::Relaxed) != step {
+            r.progress(
+                Some(done as f32 / total.max(1) as f32),
+                format!("{} of {}", mb(done), mb(total)),
+            );
+        }
+    })
+    .await?;
+    r.send(Event::GinInstalled(name.clone()));
+    Ok(name)
+}
+
+/// What a fresh install, and each launch, goes through. Steps that are
+/// already done are skipped.
+async fn prepare(
+    config: &mut Config,
+    launch: Option<Vec<OsString>>,
+    register: bool,
+    dark: Option<bool>,
+    r: &Reporter,
+) -> Result<Option<tokio::process::Child>> {
+    if let WineChoice::Gin { version: None } = config.wine {
+        r.step("Finding the newest Gin build");
+        let release = gin::latest(&gin::client()).await?.context(
+            "Gin has no published build yet. Choose another Wine in Settings, \
+             or point Jenever at a Gin build tree",
+        )?;
+        let name = install_gin(&release, r).await?;
+        config.wine = WineChoice::Gin {
+            version: Some(name),
+        };
+    }
+
+    let prefix = launcher::prefix(config)?;
+    let first_time = !prefix.is_initialised();
+    r.step(if first_time {
+        "Creating the Wine prefix"
+    } else {
+        "Checking the Wine prefix"
+    });
+    if first_time || launch.is_none() {
+        launcher::configure_prefix(config, &prefix).await?;
+    }
+
+    let existing = launcher::current_deployment(config, &prefix);
+    let check_update = launch.is_none() || config.update_on_launch;
+    let dir = match existing {
+        Some(dir) if !check_update => dir,
+        existing => {
+            r.step("Checking for Roblox Studio updates");
+            match launcher::bootstrap(config, &prefix, r.studio_progress()).await {
+                Ok(deployment) => deployment.dir,
+                // Offline, or Roblox's servers are down: start what is there.
+                Err(e) => match existing {
+                    Some(dir) if launch.is_some() => {
+                        tracing::warn!(
+                            "could not update Studio, starting the installed one: {e:#}"
+                        );
+                        dir
+                    }
+                    _ => return Err(e),
+                },
+            }
+        }
+    };
+
+    if !launcher::webview2_installed(&prefix) {
+        r.step("Installing WebView2 (needed for signing in)");
+        r.progress(None, "Running Microsoft's setup; this takes a minute");
+        if let Err(e) = launcher::install_webview2(&prefix, &dir).await {
+            // Studio still starts without it; only some panels need it.
+            tracing::warn!("WebView2: {e:#}");
+            if launch.is_none() {
+                return Err(e);
+            }
+        }
+    }
+
+    if register && !desktop::is_registered().await {
+        r.step("Registering roblox-studio: links");
+        desktop::register().await?;
+    }
+
+    if let (true, Some(dark)) = (config.match_system_theme, dark) {
+        // Not worth failing a launch over.
+        if let Err(e) = launcher::apply_theme(&prefix, dark).await {
+            tracing::warn!("{e:#}");
+        }
+    }
+
+    match launch {
+        Some(args) => {
+            r.step("Starting Roblox Studio");
+            Ok(Some(launcher::launch_studio(&prefix, &dir, &args)?))
+        }
+        None => Ok(None),
+    }
+}

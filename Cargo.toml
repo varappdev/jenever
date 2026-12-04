@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/jenever-bootstrapper", "crates/jenever-wine"]
+members = ["crates/jenever", "crates/jenever-bootstrapper", "crates/jenever-wine"]
 
 [workspace.package]
 edition = "2024"
@@ -8,6 +8,7 @@ license = "MIT OR Apache-2.0"
 
 [workspace.dependencies]
 # Our crates
+jenever-bootstrapper = { path = "crates/jenever-bootstrapper" }
 jenever-wine = { path = "crates/jenever-wine" }
 
 # Async
@@ -17,6 +18,7 @@ tokio = { version = "1.54.1", features = ["full"] }
 # Serde and friends
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+toml = "1.2.1"
 
 # Networking
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls", "stream", "json"] }
@@ -24,14 +26,21 @@ reqwest = { version = "0.13.5", default-features = false, features = ["rustls", 
 # Encoding, hashing and archives
 hex = "0.4.3"
 md-5 = "0.11.0"
+sha2 = "0.11.1"
+tar = "0.4.46"
+xz2 = "0.1.7"
 zip = { version = "9.6.0", default-features = false, features = ["deflate"] }
 
 # Errors and logging
+anyhow = "1.0.104"
 thiserror = "2.0.21"
 tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
 # Testing
 tempfile = "3"
 
-# GUI
+# GUI and desktop integration
+open = "5.4.5"
+rfd = { version = "0.17.2", default-features = false, features = ["xdg-portal", "wayland"] }
 iced = { version = "0.14.0", default-features = false, features = ["advanced", "advanced-shaping", "basic-shaping", "canvas", "crisp", "image", "linux-theme-detection", "thread-pool", "tiny-skia", "tokio", "wayland", "web-colors", "wgpu"] }

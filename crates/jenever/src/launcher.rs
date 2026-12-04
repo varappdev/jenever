@@ -1,0 +1,327 @@
+//! What the launcher does to the prefix, without any UI: set it up, put
+//! Studio in place, install WebView2, start Studio and Wine's own tools.
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+
+use anyhow::{Context, Result, anyhow, bail};
+use jenever_bootstrapper::{Bootstrapper, Deployment, Progress};
+use jenever_wine::registry::{RegFile, Value};
+use jenever_wine::{CreateOptions, Prefix, WineRuntime};
+
+use crate::config::{Config, Dirs, WineChoice};
+use crate::gin;
+
+/// The Wine build the settings point at.
+pub fn runtime(config: &Config) -> Result<WineRuntime> {
+    Ok(match &config.wine {
+        WineChoice::Gin { version: Some(v) } => WineRuntime::from_path(gin::path(v))
+            .with_context(|| format!("Gin build {v} is missing; download it again"))?,
+        WineChoice::Gin { version: None } => bail!("no Gin build has been downloaded yet"),
+        WineChoice::Custom { path } => WineRuntime::from_path(path)?,
+        WineChoice::System => WineRuntime::system()?,
+    })
+}
+
+/// The prefix, with the environment every Wine command in it gets.
+pub fn prefix(config: &Config) -> Result<Prefix> {
+    let mut prefix = Prefix::new(&config.prefix, runtime(config)?);
+    if config.wayland {
+        // Without DISPLAY nothing can fall back to X11 or XWayland.
+        prefix = prefix.without_env("DISPLAY");
+    }
+    Ok(prefix)
+}
+
+pub fn bootstrapper(config: &Config, prefix: Prefix) -> Bootstrapper {
+    Bootstrapper::new(prefix).channel(config.channel.clone())
+}
+
+/// Creates the prefix if needed and applies the settings stored in it:
+/// the graphics driver and the DPI.
+pub async fn configure_prefix(config: &Config, prefix: &Prefix) -> Result<()> {
+    prefix
+        .create(&CreateOptions::default())
+        .await
+        .context("creating the Wine prefix")?;
+
+    let mut reg = RegFile::new();
+    reg.key(r"HKEY_CURRENT_USER\Software\Wine\Drivers");
+    if config.wayland {
+        reg.set("Graphics", &Value::String("wayland".into()));
+    } else {
+        reg.delete_value("Graphics");
+    }
+    reg.key(r"HKEY_CURRENT_USER\Control Panel\Desktop");
+    match config.scale {
+        Some(scale) => reg.set("LogPixels", &Value::Dword(dpi(scale))),
+        None => reg.delete_value("LogPixels"),
+    };
+    prefix
+        .import_registry(&reg)
+        .await
+        .context("saving the prefix's display settings")
+}
+
+const PERSONALIZE: &str = r"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+const THEME_VALUES: [&str; 2] = ["AppsUseLightTheme", "SystemUsesLightTheme"];
+
+/// Sets the prefix's app and system theme to dark or light, as winecfg's
+/// "App theme" does. Wine's controls and Studio both read these values.
+/// Skipped when the prefix already has them, which saves starting Wine.
+pub async fn apply_theme(prefix: &Prefix, dark: bool) -> Result<()> {
+    let light = u32::from(!dark);
+    let snapshot = prefix.clone();
+    let current = tokio::task::spawn_blocking(move || {
+        let snap = snapshot.snapshot().ok()?;
+        let key = snap.registry().key(PERSONALIZE)?;
+        Some(THEME_VALUES.map(|name| key.dword(name)))
+    })
+    .await?;
+    if current == Some(THEME_VALUES.map(|_| Some(light))) {
+        return Ok(());
+    }
+    let mut reg = RegFile::new();
+    reg.key(PERSONALIZE);
+    for name in THEME_VALUES {
+        reg.set(name, &Value::Dword(light));
+    }
+    prefix
+        .import_registry(&reg)
+        .await
+        .context("setting the prefix's theme")
+}
+
+pub fn dpi(scale: f32) -> u32 {
+    (96.0 * scale.clamp(0.5, 4.0)).round() as u32
+}
+
+/// Puts the newest Studio in place (or confirms it is already there).
+pub async fn bootstrap(
+    config: &Config,
+    prefix: &Prefix,
+    on_progress: impl Fn(Progress) + Send + Sync + 'static,
+) -> Result<Deployment> {
+    Ok(bootstrapper(config, prefix.clone())
+        .bootstrap(on_progress)
+        .await?)
+}
+
+/// The newest complete Studio deployment in the prefix, found without the
+/// network.
+pub fn current_deployment(config: &Config, prefix: &Prefix) -> Option<PathBuf> {
+    if !prefix.is_initialised() {
+        return None;
+    }
+    bootstrapper(config, prefix.clone())
+        .current_deployment()
+        .ok()
+        .flatten()
+}
+
+/// Whether the Evergreen WebView2 runtime is in the prefix.
+pub fn webview2_installed(prefix: &Prefix) -> bool {
+    let app = prefix
+        .drive_c()
+        .join("Program Files (x86)/Microsoft/EdgeWebView/Application");
+    std::fs::read_dir(app)
+        .map(|entries| {
+            entries
+                .flatten()
+                .any(|e| e.path().join("msedgewebview2.exe").is_file())
+        })
+        .unwrap_or(false)
+}
+
+/// Runs the WebView2 setup that ships with Studio, silently.
+///
+/// Waits only for the setup itself: it leaves `MicrosoftEdgeUpdate.exe`
+/// running, so waiting for the whole prefix would never finish.
+pub async fn install_webview2(prefix: &Prefix, deployment_dir: &Path) -> Result<()> {
+    let setup = deployment_dir.join(jenever_bootstrapper::WEBVIEW2_SETUP);
+    if !setup.is_file() {
+        bail!("this Studio build does not include the WebView2 setup");
+    }
+    let log = log_file("webview2")?;
+    let status = prefix
+        .launch(&setup)
+        .args(["/silent", "/install"])
+        .stdin(Stdio::null())
+        .stdout(log.try_clone()?)
+        .stderr(log)
+        .status()
+        .await
+        .context("starting the WebView2 setup")?;
+    if !status.success() && !webview2_installed(prefix) {
+        bail!("the WebView2 setup failed ({status})");
+    }
+    Ok(())
+}
+
+/// Starts Studio. Arguments are passed on as Studio's Windows registration
+/// would: links as they are, and Unix paths of existing files as Windows
+/// paths.
+pub fn launch_studio(
+    prefix: &Prefix,
+    deployment_dir: &Path,
+    args: &[OsString],
+) -> Result<tokio::process::Child> {
+    let exe = deployment_dir.join(jenever_bootstrapper::STUDIO_EXE);
+    let mut cmd = prefix.launch(&exe);
+    for arg in args {
+        let path = Path::new(arg);
+        if path.is_absolute() && path.exists() {
+            cmd.arg(prefix.to_windows(path)?);
+        } else {
+            cmd.arg(arg);
+        }
+    }
+    let log = log_file("studio")?;
+    tracing::info!("starting Studio; log: {}", Dirs::get().logs().display());
+    cmd.stdin(Stdio::null())
+        .stdout(log.try_clone()?)
+        .stderr(log)
+        .kill_on_drop(false)
+        .spawn()
+        .with_context(|| format!("starting {}", exe.display()))
+}
+
+/// Wine's own programs, as Bottles offers them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tool {
+    CommandPrompt,
+    Explorer,
+    Registry,
+    Configuration,
+    TaskManager,
+    ControlPanel,
+    Uninstaller,
+    Notepad,
+}
+
+impl Tool {
+    pub const ALL: [Tool; 8] = [
+        Tool::CommandPrompt,
+        Tool::Explorer,
+        Tool::Registry,
+        Tool::Configuration,
+        Tool::TaskManager,
+        Tool::ControlPanel,
+        Tool::Uninstaller,
+        Tool::Notepad,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Tool::CommandPrompt => "Command prompt",
+            Tool::Explorer => "File explorer",
+            Tool::Registry => "Registry editor",
+            Tool::Configuration => "Wine configuration",
+            Tool::TaskManager => "Task manager",
+            Tool::ControlPanel => "Control panel",
+            Tool::Uninstaller => "Uninstaller",
+            Tool::Notepad => "Notepad",
+        }
+    }
+
+    pub fn description(self) -> &'static str {
+        match self {
+            Tool::CommandPrompt => "cmd.exe in a Wine console",
+            Tool::Explorer => "Browse the prefix's drives",
+            Tool::Registry => "regedit",
+            Tool::Configuration => "winecfg: drives, audio, Windows version",
+            Tool::TaskManager => "See and end Windows processes",
+            Tool::ControlPanel => "control.exe",
+            Tool::Uninstaller => "Remove programs installed in the prefix",
+            Tool::Notepad => "A plain text editor",
+        }
+    }
+
+    fn args(self) -> &'static [&'static str] {
+        match self {
+            Tool::CommandPrompt => &["wineconsole", "cmd"],
+            Tool::Explorer => &["explorer"],
+            Tool::Registry => &["regedit"],
+            Tool::Configuration => &["winecfg"],
+            Tool::TaskManager => &["taskmgr"],
+            Tool::ControlPanel => &["control"],
+            Tool::Uninstaller => &["uninstaller"],
+            Tool::Notepad => &["notepad"],
+        }
+    }
+}
+
+/// Starts a Wine tool without waiting for it.
+pub fn run_tool(prefix: &Prefix, tool: Tool) -> Result<()> {
+    if !prefix.is_initialised() {
+        bail!("set the prefix up first");
+    }
+    let mut cmd = prefix.command();
+    cmd.args(tool.args());
+    spawn_detached(cmd, "tools")
+}
+
+/// Starts a Windows program, or opens any other file the way Explorer
+/// would (`start /unix`), without waiting for it.
+pub fn run_file(prefix: &Prefix, file: &Path) -> Result<()> {
+    if !prefix.is_initialised() {
+        bail!("set the prefix up first");
+    }
+    let is_exe = file
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("exe"));
+    let cmd = if is_exe {
+        prefix.launch(file)
+    } else {
+        let mut cmd = prefix.command();
+        cmd.args(["start", "/unix"]).arg(file);
+        cmd
+    };
+    spawn_detached(cmd, "tools")
+}
+
+fn spawn_detached(mut cmd: tokio::process::Command, log: &str) -> Result<()> {
+    let log = log_file(log)?;
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(log.try_clone()?)
+        .stderr(log)
+        .spawn()
+        .context("starting Wine")?;
+    // Reap it when it exits so it does not linger as a zombie.
+    tokio::spawn(async move {
+        let _ = child.wait().await;
+    });
+    Ok(())
+}
+
+/// Opens (appending) `<state>/logs/<name>.log`. Wine's output goes to a
+/// file and never to a pipe: background Wine processes inherit the pipe
+/// and reading it would wait for them too.
+pub fn log_file(name: &str) -> Result<std::fs::File> {
+    let dir = Dirs::get().logs();
+    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    let path = dir.join(format!("{name}.log"));
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .with_context(|| format!("opening {}", path.display()))
+}
+
+/// Deletes the prefix, Studio and everything installed in it.
+pub async fn delete_prefix(config: &Config) -> Result<()> {
+    let root = &config.prefix;
+    if !root.exists() {
+        return Ok(());
+    }
+    match prefix(config) {
+        Ok(prefix) if prefix.is_initialised() => Ok(prefix.delete().await?),
+        Ok(_) => Err(anyhow!(
+            "{} is not a Wine prefix; not deleting it",
+            root.display()
+        )),
+        Err(e) => Err(e.context("Wine is needed to stop the prefix before deleting it")),
+    }
+}

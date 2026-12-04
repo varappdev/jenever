@@ -339,8 +339,12 @@ impl Bootstrapper {
             total: total_bytes,
         });
 
-        futures::stream::iter(packages)
-            .map(|(package, dest)| {
+        // Indices, not `&(Package, _)` items: a closure taking a borrowed
+        // item makes the future fail rustc's `Send` check in callers that
+        // need it, such as a GUI.
+        futures::stream::iter(0..packages.len())
+            .map(|i| {
+                let (package, dest) = &packages[i];
                 let downloaded = downloaded.clone();
                 let extracted = extracted.clone();
                 let on_progress = on_progress.clone();

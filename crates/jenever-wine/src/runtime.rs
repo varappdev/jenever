@@ -37,8 +37,9 @@ pub struct WineRuntime {
 impl WineRuntime {
     /// Finds Wine at `path`, which may be the `wine` binary, the root of an
     /// installed build (containing `bin/`), a Proton folder (containing
-    /// `files/bin/`), or a Wine build tree (containing `wine` and
-    /// `server/wineserver`).
+    /// `files/bin/`), a Wine build tree (containing `wine` and
+    /// `server/wineserver`), or a folder holding the `wine` binary, such as
+    /// a build tree's `loader/`.
     pub fn from_path(path: impl AsRef<Path>) -> Result<Self> {
         let path = std::path::absolute(path.as_ref()).at(path.as_ref())?;
 
@@ -73,6 +74,14 @@ impl WineRuntime {
                     wine,
                     wineserver: server,
                 });
+            }
+        }
+        // A folder holding the binary but no known layout, such as a build
+        // tree's `loader/`: look for its wineserver as for the binary.
+        for name in ["wine", "wine64"] {
+            let wine = path.join(name);
+            if wine.is_file() {
+                return Self::from_path(wine).map_err(|_| Error::WineNotFound(path.clone()));
             }
         }
         Err(Error::WineNotFound(path))
@@ -183,6 +192,10 @@ mod tests {
         assert_eq!(rt.wine(), dir.path().join("wine"));
         assert_eq!(rt.wineserver(), dir.path().join("server/wineserver"));
         assert_eq!(rt.bin_dir(), None);
+
+        let rt = WineRuntime::from_path(dir.path().join("loader")).unwrap();
+        assert_eq!(rt.wine(), dir.path().join("loader/wine"));
+        assert_eq!(rt.wineserver(), dir.path().join("server/wineserver"));
 
         let rt = WineRuntime::from_path(dir.path().join("loader/wine")).unwrap();
         assert_eq!(rt.wineserver(), dir.path().join("server/wineserver"));

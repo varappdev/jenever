@@ -1,0 +1,28 @@
+[package]
+name = "jenever"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Roblox Studio launcher for Linux"
+
+[dependencies]
+anyhow.workspace = true
+futures.workspace = true
+iced.workspace = true
+jenever-bootstrapper.workspace = true
+jenever-wine.workspace = true
+open.workspace = true
+reqwest.workspace = true
+rfd.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+tar.workspace = true
+tokio = { workspace = true, features = ["fs", "process", "rt", "macros", "io-util", "time"] }
+toml.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+xz2.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
