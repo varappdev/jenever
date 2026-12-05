@@ -52,6 +52,7 @@ pub fn bootstrapper(config: &Config, prefix: Prefix) -> Bootstrapper {
 /// Creates the prefix if needed and applies the settings stored in it:
 /// the graphics driver and the DPI.
 pub async fn configure_prefix(config: &Config, prefix: &Prefix) -> Result<()> {
+    let was_running = prefix.is_running();
     prefix
         .create(&CreateOptions::default())
         .await
@@ -72,7 +73,29 @@ pub async fn configure_prefix(config: &Config, prefix: &Prefix) -> Result<()> {
     prefix
         .import_registry(&reg)
         .await
-        .context("saving the prefix's display settings")
+        .context("saving the prefix's display settings")?;
+    restart_for_display_settings(prefix, was_running).await
+}
+
+/// Ends the Wine session that saving display settings started.
+///
+/// Wine reads the graphics driver and each monitor's DPI when a session
+/// starts and keeps them until it ends, and writing the registry starts a
+/// session with the old values. A program started in it would get the old
+/// monitor DPI with the new system DPI: Studio stays small and Wine draws
+/// its own frame inside the desktop's, as the frame sizes no longer match.
+///
+/// A session that was already running is left alone, so open programs are
+/// not killed; the settings apply once it ends.
+async fn restart_for_display_settings(prefix: &Prefix, was_running: bool) -> Result<()> {
+    if was_running {
+        tracing::warn!("the prefix is in use; display settings apply once everything in it is closed");
+        return Ok(());
+    }
+    prefix
+        .kill()
+        .await
+        .context("restarting the prefix for its display settings")
 }
 
 const PERSONALIZE: &str = r"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
@@ -141,6 +164,7 @@ pub async fn apply_dpi(config: &Config, prefix: &Prefix) -> Result<()> {
     if current == Some(wanted) {
         return Ok(());
     }
+    let was_running = prefix.is_running();
     let mut reg = RegFile::new();
     reg.key(DESKTOP);
     match wanted {
@@ -150,7 +174,8 @@ pub async fn apply_dpi(config: &Config, prefix: &Prefix) -> Result<()> {
     prefix
         .import_registry(&reg)
         .await
-        .context("setting the prefix's DPI")
+        .context("setting the prefix's DPI")?;
+    restart_for_display_settings(prefix, was_running).await
 }
 
 /// Puts the newest Studio in place (or confirms it is already there).
