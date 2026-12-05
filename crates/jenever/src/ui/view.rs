@@ -641,6 +641,17 @@ impl App {
             None => space().into(),
         };
 
+        let scale_note = match (self.config.scale, self.status.system_dpi) {
+            (Some(_), _) => "Set the prefix's DPI yourself instead of following the desktop".into(),
+            (None, Some(dpi)) => format!(
+                "Off: the prefix follows the desktop's scale, now {:.2}× ({dpi} DPI)",
+                dpi as f32 / 96.0
+            ),
+            (None, None) => {
+                "Off: the desktop's scale is not known, so Wine's default (96 DPI) is used".into()
+            }
+        };
+
         let dxvk_version = match (&self.status.dxvk, self.config.dxvk) {
             (Some(v), _) => format!("{v} is in the prefix; Update fetches the newest release"),
             (None, true) => "Not in the prefix yet; Set up or the next launch adds it".into(),
@@ -760,7 +771,7 @@ impl App {
                     ),
                     item(
                         "Custom scale",
-                        "Set the prefix's DPI instead of Wine's default (96)",
+                        &scale_note,
                         toggler(self.config.scale.is_some())
                             .on_toggle_maybe((!busy).then_some(Message::CustomScale))
                             .into(),

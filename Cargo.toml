@@ -47,4 +47,6 @@ clap = { version = "4.6.10", features = ["derive"] }
 # GUI and desktop integration
 open = "5.4.5"
 rfd = { version = "0.17.2", default-features = false, features = ["xdg-portal", "wayland"] }
+wayland-client = "0.31.15"
+wayland-protocols = { version = "0.32.13", features = ["client", "unstable"] }
 iced = { version = "0.14.0", default-features = false, features = ["advanced", "advanced-shaping", "basic-shaping", "canvas", "crisp", "image", "linux-theme-detection", "thread-pool", "tiny-skia", "tokio", "wayland", "web-colors", "wgpu"] }

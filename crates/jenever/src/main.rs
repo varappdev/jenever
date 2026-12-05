@@ -18,6 +18,7 @@ mod gpu;
 mod jobs;
 mod launcher;
 mod mcp;
+mod scale;
 mod ui;
 
 use std::ffi::OsString;

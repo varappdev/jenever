@@ -11,7 +11,7 @@ use jenever_wine::registry::{RegFile, Value};
 use jenever_wine::{CreateOptions, Prefix, WineRuntime};
 
 use crate::config::{Config, Dirs, WineChoice};
-use crate::{gin, gpu};
+use crate::{gin, gpu, scale};
 
 /// The Wine build the settings point at.
 pub fn runtime(config: &Config) -> Result<WineRuntime> {
@@ -64,9 +64,9 @@ pub async fn configure_prefix(config: &Config, prefix: &Prefix) -> Result<()> {
     } else {
         reg.delete_value("Graphics");
     }
-    reg.key(r"HKEY_CURRENT_USER\Control Panel\Desktop");
-    match config.scale {
-        Some(scale) => reg.set("LogPixels", &Value::Dword(dpi(scale))),
+    reg.key(DESKTOP);
+    match wanted_dpi(config).await {
+        Some(dpi) => reg.set("LogPixels", &Value::Dword(dpi)),
         None => reg.delete_value("LogPixels"),
     };
     prefix
@@ -106,6 +106,51 @@ pub async fn apply_theme(prefix: &Prefix, dark: bool) -> Result<()> {
 
 pub fn dpi(scale: f32) -> u32 {
     (96.0 * scale.clamp(0.5, 4.0)).round() as u32
+}
+
+const DESKTOP: &str = r"HKEY_CURRENT_USER\Control Panel\Desktop";
+
+/// The DPI the prefix should have: the custom scale's, or else the
+/// desktop's. `None` leaves Wine's default (96).
+pub async fn wanted_dpi(config: &Config) -> Option<u32> {
+    match config.scale {
+        Some(scale) => Some(dpi(scale)),
+        None => system_dpi(config.wayland).await,
+    }
+}
+
+/// The DPI matching the desktop's scale, for Wine's Wayland or X11 driver.
+pub async fn system_dpi(wayland: bool) -> Option<u32> {
+    tokio::task::spawn_blocking(move || scale::system_dpi(wayland))
+        .await
+        .ok()
+        .flatten()
+}
+
+/// Gives the prefix the DPI it should have, so it follows the desktop's
+/// scale between launches. Skipped when it already has it, which saves
+/// starting Wine.
+pub async fn apply_dpi(config: &Config, prefix: &Prefix) -> Result<()> {
+    let wanted = wanted_dpi(config).await;
+    let snapshot = prefix.clone();
+    let current = tokio::task::spawn_blocking(move || {
+        let snap = snapshot.snapshot().ok()?;
+        Some(snap.registry().key(DESKTOP).and_then(|k| k.dword("LogPixels")))
+    })
+    .await?;
+    if current == Some(wanted) {
+        return Ok(());
+    }
+    let mut reg = RegFile::new();
+    reg.key(DESKTOP);
+    match wanted {
+        Some(dpi) => reg.set("LogPixels", &Value::Dword(dpi)),
+        None => reg.delete_value("LogPixels"),
+    };
+    prefix
+        .import_registry(&reg)
+        .await
+        .context("setting the prefix's DPI")
 }
 
 /// Puts the newest Studio in place (or confirms it is already there).

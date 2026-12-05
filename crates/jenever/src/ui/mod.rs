@@ -55,6 +55,8 @@ pub struct Status {
     /// Whether the installed Studio has `StudioMCP.exe`.
     pub mcp_server: bool,
     pub mcp_clients: Vec<ClientStatus>,
+    /// The DPI matching the desktop's scale, for the chosen Wine driver.
+    pub system_dpi: Option<u32>,
 }
 
 /// An AI client, as the Studio MCP page shows it.
@@ -559,7 +561,8 @@ impl App {
             Message::Wayland(on) => {
                 self.config.wayland = on;
                 self.save();
-                self.apply_display()
+                // The desktop's DPI is read differently for each driver.
+                Task::batch([self.apply_display(), self.refresh()])
             }
             Message::Dxvk(on) => {
                 self.config.dxvk = on;
@@ -577,7 +580,12 @@ impl App {
                 Task::none()
             }
             Message::CustomScale(on) => {
-                self.config.scale = on.then_some(1.0);
+                // Start from the desktop's scale, in the slider's steps.
+                let system = self
+                    .status
+                    .system_dpi
+                    .map_or(1.0, |dpi| (dpi as f32 / 96.0 * 4.0).round() / 4.0);
+                self.config.scale = on.then_some(system.clamp(1.0, 3.0));
                 self.save();
                 self.apply_display()
             }
@@ -702,6 +710,7 @@ async fn load_status(config: Config) -> Status {
         None => None,
     };
     let handler = desktop::is_registered().await;
+    let system_dpi = launcher::system_dpi(config.wayland).await;
     let mcp_clients = tokio::task::spawn_blocking(|| {
         Client::ALL
             .into_iter()
@@ -720,6 +729,7 @@ async fn load_status(config: Config) -> Status {
         handler,
         gin_installed,
         mcp_clients,
+        system_dpi,
         ..Status::default()
     };
     if let Some(prefix) = prefix {

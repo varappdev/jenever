@@ -24,6 +24,8 @@ tokio = { workspace = true, features = ["fs", "process", "rt", "macros", "io-uti
 toml.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+wayland-client.workspace = true
+wayland-protocols.workspace = true
 xz2.workspace = true
 
 [dev-dependencies]

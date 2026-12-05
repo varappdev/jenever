@@ -36,7 +36,8 @@ pub struct Config {
     /// Use Wine's Wayland driver: `DISPLAY` is removed from Wine's
     /// environment and the prefix's graphics driver is set to `wayland`.
     pub wayland: bool,
-    /// UI scale; the prefix DPI becomes 96 × scale. `None` keeps Wine's.
+    /// UI scale; the prefix DPI becomes 96 × scale. `None` follows the
+    /// desktop's scale, or keeps Wine's 96 when the desktop does not say.
     pub scale: Option<f32>,
     /// Look for a Studio update every time Studio is started.
     pub update_on_launch: bool,

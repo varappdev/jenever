@@ -326,6 +326,10 @@ async fn prepare(
     });
     if first_time || launch.is_none() {
         launcher::configure_prefix(config, &prefix).await?;
+    } else if let Err(e) = launcher::apply_dpi(config, &prefix).await {
+        // The desktop's scale may have changed since the last launch; not
+        // worth failing a launch over.
+        tracing::warn!("{e:#}");
     }
 
     if let Err(e) = sync_dxvk(config, &prefix, r).await {
