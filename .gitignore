@@ -252,3 +252,11 @@ flycheck_*.el
 
 # Log files created by default by the nohup command
 nohup.out
+
+###-------------###
+###  makepkg    ###
+###-------------###
+
+/src/
+/pkg/
+/*.pkg.tar*

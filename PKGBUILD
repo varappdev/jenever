@@ -1,0 +1,71 @@
+# Maintainer: Victor Rijnoveanu
+#
+# Builds the working tree this file sits in, so run `makepkg -si` from the
+# repository root. Uncommitted changes are included.
+
+pkgname=jenever
+pkgver=0.1.0.r9.g3cece95
+pkgrel=1
+pkgdesc='Roblox Studio launcher for Linux'
+arch=('x86_64' 'aarch64')
+url='https://github.com/varappdev/jenever'
+license=('MIT OR Apache-2.0')
+depends=(
+  'gcc-libs'
+  'glibc'
+  'libxkbcommon'
+  'vulkan-icd-loader'
+  'wayland'
+  'xdg-utils'
+  'xz'
+)
+makedepends=('cargo' 'git')
+optdepends=(
+  'xorg-xrdb: pick up the X11 DPI when the Wayland scale is unavailable'
+  'desktop-file-utils: refresh the menu cache after registering entries'
+  'libx11: run under X11'
+  'libxcursor: run under X11'
+  'libxi: run under X11'
+  'libxrandr: run under X11'
+)
+options=('!lto' '!debug')
+source=()
+sha256sums=()
+
+pkgver() {
+  cd "$startdir"
+  local base
+  base=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/jenever/Cargo.toml | head -n1)
+  printf '%s.r%s.g%s' "$base" \
+    "$(git rev-list --count HEAD)" \
+    "$(git rev-parse --short=7 HEAD)"
+}
+
+prepare() {
+  cd "$startdir"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$startdir"
+  export RUSTUP_TOOLCHAIN=stable
+  # Keep makepkg's release build apart from the dev `target/`.
+  export CARGO_TARGET_DIR="$srcdir/target"
+  cargo build --frozen --release -p jenever
+}
+
+check() {
+  cd "$startdir"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR="$srcdir/target"
+  cargo test --frozen --release -p jenever
+}
+
+package() {
+  cd "$startdir"
+  install -Dm755 "$srcdir/target/release/jenever" "$pkgdir/usr/bin/jenever"
+  install -Dm644 LICENSES/MIT "$pkgdir/usr/share/licenses/$pkgname/MIT"
+  install -Dm644 LICENSES/Apache-2.0 "$pkgdir/usr/share/licenses/$pkgname/Apache-2.0"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+}
