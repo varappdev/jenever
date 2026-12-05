@@ -647,6 +647,17 @@ impl App {
             (None, false) => "Off".into(),
         };
 
+        let gpu = crate::gpu::dedicated();
+        let gpu_note = match gpu {
+            Some(gpu) => format!(
+                "Render Studio on {} instead of the integrated GPU. Faster, but uses \
+                 more power; applies the next time Studio starts",
+                gpu.name
+            ),
+            None => "No dedicated GPU was found beside another GPU, so there is nothing to switch to"
+                .into(),
+        };
+
         let wayland_note = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
             "Use Wine's Wayland driver, without X11 or XWayland"
         } else {
@@ -772,6 +783,13 @@ impl App {
                                 (!busy && self.config.dxvk && self.status.prefix_ready)
                                     .then_some(Message::Start(Job::UpdateDxvk)),
                             )
+                            .into(),
+                    ),
+                    item(
+                        "Use the dedicated GPU",
+                        &gpu_note,
+                        toggler(self.config.dedicated_gpu && gpu.is_some())
+                            .on_toggle_maybe(gpu.is_some().then_some(Message::DedicatedGpu))
                             .into(),
                     ),
                     item(

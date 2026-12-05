@@ -144,6 +144,7 @@ pub enum Message {
     UpdateOnLaunch(bool),
     Wayland(bool),
     Dxvk(bool),
+    DedicatedGpu(bool),
     CustomScale(bool),
     Scale(f32),
     ApplyDisplay,
@@ -568,6 +569,12 @@ impl App {
                 } else {
                     Task::none()
                 }
+            }
+            Message::DedicatedGpu(on) => {
+                // Read when Wine starts; nothing in the prefix changes.
+                self.config.dedicated_gpu = on;
+                self.save();
+                Task::none()
             }
             Message::CustomScale(on) => {
                 self.config.scale = on.then_some(1.0);

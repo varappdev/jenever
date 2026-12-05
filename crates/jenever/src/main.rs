@@ -14,6 +14,7 @@ mod config;
 mod desktop;
 mod dxvk;
 mod gin;
+mod gpu;
 mod jobs;
 mod launcher;
 mod mcp;

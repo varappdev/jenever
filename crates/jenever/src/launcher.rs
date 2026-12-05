@@ -11,7 +11,7 @@ use jenever_wine::registry::{RegFile, Value};
 use jenever_wine::{CreateOptions, Prefix, WineRuntime};
 
 use crate::config::{Config, Dirs, WineChoice};
-use crate::gin;
+use crate::{gin, gpu};
 
 /// The Wine build the settings point at.
 pub fn runtime(config: &Config) -> Result<WineRuntime> {
@@ -34,6 +34,13 @@ pub fn prefix(config: &Config) -> Result<Prefix> {
     if config.dxvk {
         // DXVK otherwise writes its logs next to Studio's executable.
         prefix = prefix.with_env("DXVK_LOG_PATH", Dirs::get().logs());
+    }
+    if config.dedicated_gpu
+        && let Some(gpu) = gpu::dedicated()
+    {
+        for (key, value) in gpu.env() {
+            prefix = prefix.with_env(key, value);
+        }
     }
     Ok(prefix)
 }

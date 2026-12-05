@@ -45,6 +45,9 @@ pub struct Config {
     pub match_system_theme: bool,
     /// Run Direct3D through DXVK (Vulkan) rather than Wine's wined3d.
     pub dxvk: bool,
+    /// Render on the dedicated GPU of a hybrid-graphics system (PRIME
+    /// offload), when there is one.
+    pub dedicated_gpu: bool,
 }
 
 impl Default for Config {
@@ -58,6 +61,7 @@ impl Default for Config {
             update_on_launch: true,
             match_system_theme: true,
             dxvk: true,
+            dedicated_gpu: false,
         }
     }
 }
