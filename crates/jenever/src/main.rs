@@ -10,9 +10,11 @@
 //! jenever mcp add CLIENT  add that command to an AI client's settings
 //! ```
 
+mod catalog;
 mod config;
 mod desktop;
 mod dxvk;
+mod fflags;
 mod gin;
 mod gpu;
 mod jobs;

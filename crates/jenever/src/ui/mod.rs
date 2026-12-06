@@ -5,6 +5,7 @@
 //! - the launch splash, a small window `jenever run` opens to show updates
 //!   while Studio starts, which closes once Studio is running.
 
+mod flags;
 mod view;
 
 use std::ffi::OsString;
@@ -26,6 +27,7 @@ pub enum Page {
     Overview,
     Tools,
     Mcp,
+    FastFlags,
     Settings,
 }
 
@@ -102,6 +104,8 @@ pub struct App {
     pending_launch: Option<Vec<OsString>>,
     /// AI clients the MCP server is being added to.
     pub mcp_adding: Vec<Client>,
+    /// The fast flags page.
+    pub flags: flags::Flags,
 }
 
 #[derive(Debug, Clone)]
@@ -129,6 +133,7 @@ pub enum Message {
     Copy(String),
     McpAdd(Client),
     McpAdded(Client, Result<(), String>),
+    Flags(flags::FlagMessage),
 
     // Settings
     WineKind(WineKind),
@@ -188,6 +193,8 @@ impl App {
             Ok(c) => (c, None),
             Err(e) => (Config::default(), Some(format!("{e:#}; using the defaults"))),
         };
+        let (flags, flags_error) = flags::Flags::load();
+        let error = error.or(flags_error);
         let drafts = Drafts {
             custom_wine: match &config.wine {
                 WineChoice::Custom { path } => path.display().to_string(),
@@ -211,6 +218,7 @@ impl App {
             system_dark: None,
             pending_launch: None,
             mcp_adding: Vec::new(),
+            flags,
         };
         // In launch mode, Studio starts once the colour scheme is known,
         // so the prefix gets the right theme first.
@@ -308,7 +316,8 @@ impl App {
             }
             Message::StatusLoaded(status) => {
                 self.status = *status;
-                Task::none()
+                self.flags.adopt_studio(self.status.studio_dir.as_deref());
+                self.flags_status_changed()
             }
             Message::Tick => {
                 // Cheap: one socket connect. The rest is refreshed after jobs.
@@ -420,6 +429,7 @@ impl App {
                 }
                 self.refresh()
             }
+            Message::Flags(message) => self.update_flags(message),
             Message::OpenFolder(dir) => {
                 let _ = std::fs::create_dir_all(&dir);
                 if let Err(e) = open::that_detached(&dir) {

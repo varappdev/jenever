@@ -11,7 +11,7 @@ use futures::{Stream, StreamExt};
 use jenever_bootstrapper::Progress;
 
 use crate::config::{Config, WineChoice};
-use crate::{desktop, dxvk, gin, launcher};
+use crate::{desktop, dxvk, fflags, gin, launcher};
 
 #[derive(Debug, Clone)]
 pub enum Job {
@@ -171,7 +171,9 @@ async fn execute(
             let prefix = launcher::prefix(&config)?;
             r.step("Updating Roblox Studio");
             launcher::configure_prefix(&config, &prefix).await?;
-            launcher::bootstrap(&config, &prefix, r.studio_progress()).await?;
+            let deployment = launcher::bootstrap(&config, &prefix, r.studio_progress()).await?;
+            // A new version goes into a new folder, without the flags.
+            fflags::sync(&deployment.dir)?;
             Ok(None)
         }
         Job::InstallGin(release) => {
@@ -372,6 +374,14 @@ async fn prepare(
                 return Err(e);
             }
         }
+    }
+
+    if let Err(e) = fflags::sync(&dir) {
+        // Studio runs without them; a launch should not fail over it.
+        if launch.is_none() {
+            return Err(e);
+        }
+        tracing::warn!("fast flags: {e:#}");
     }
 
     if register && !desktop::is_registered().await {

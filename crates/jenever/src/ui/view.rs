@@ -24,6 +24,7 @@ impl App {
                     Page::Overview => self.overview(),
                     Page::Tools => self.tools(),
                     Page::Mcp => self.mcp(),
+                    Page::FastFlags => self.flags_page(),
                     Page::Settings => self.settings(),
                 };
                 let body = column![self.banners(), page].spacing(16);
@@ -62,6 +63,7 @@ impl App {
             item("Overview", Page::Overview),
             item("Tools", Page::Tools),
             item("Studio MCP", Page::Mcp),
+            item("Fast flags", Page::FastFlags),
             item("Settings", Page::Settings),
             space().height(Fill),
             state,
@@ -263,6 +265,11 @@ impl App {
                         .into(),
                 ),
             };
+        let flags_summary = match (self.flags.set.flags.len(), self.flags.set.enabled().count()) {
+            (0, _) => "None set; Roblox's defaults".to_owned(),
+            (all, on) if all == on => format!("{on} set"),
+            (all, on) => format!("{on} on, {} off", all - on),
+        };
         let handler_action: Element<'_, Message> = if s.handler {
             badge("Registered", true)
         } else {
@@ -304,6 +311,14 @@ impl App {
                         webview_action,
                     ),
                     item("DXVK", &dxvk_value, dxvk_action),
+                    item(
+                        "Fast flags",
+                        &flags_summary,
+                        button("Manage")
+                            .style(button::secondary)
+                            .on_press(Message::Navigate(Page::FastFlags))
+                            .into(),
+                    ),
                     item(
                         "Link handler",
                         "Open roblox-studio: and sign-in links with Jenever",
@@ -846,7 +861,7 @@ impl App {
 
 /// A titled box of rows with separators between them, like a libadwaita
 /// preferences group.
-fn group<'a>(title: &'a str, rows: Vec<Element<'a, Message>>) -> Element<'a, Message> {
+pub(super) fn group<'a>(title: &'a str, rows: Vec<Element<'a, Message>>) -> Element<'a, Message> {
     let mut body = Column::new();
     let count = rows.len();
     for (i, r) in rows.into_iter().enumerate() {
@@ -864,7 +879,7 @@ fn group<'a>(title: &'a str, rows: Vec<Element<'a, Message>>) -> Element<'a, Mes
 }
 
 /// A row: a title and a description, and a control on the right.
-fn item<'a>(
+pub(super) fn item<'a>(
     title: &'a str,
     subtitle: &str,
     control: Element<'a, Message>,
@@ -886,7 +901,7 @@ fn item<'a>(
     .into()
 }
 
-fn badge<'a>(label: &'a str, ok: bool) -> Element<'a, Message> {
+pub(super) fn badge<'a>(label: &'a str, ok: bool) -> Element<'a, Message> {
     container(text(label).size(12))
         .padding([3, 10])
         .style(move |theme: &Theme| {
@@ -921,7 +936,7 @@ fn banner<'a>(
     .into()
 }
 
-fn card(theme: &Theme) -> container::Style {
+pub(super) fn card(theme: &Theme) -> container::Style {
     let palette = theme.extended_palette();
     container::Style::default()
         .background(palette.background.weak.color)
