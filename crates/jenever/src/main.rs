@@ -7,11 +7,15 @@
 //! jenever setup|update|stop
 //!                         the manager's main jobs, without a window
 //! jenever mcp             Studio's MCP server on stdin/stdout, for AI clients
-//! jenever mcp add CLIENT  add that command to an AI client's settings
+//! jenever mcp self        Jenever's own MCP server, to run and debug Studio
+//!                         and the Wine build under it
+//! jenever mcp add CLIENT [--server self]
+//!                         add either command to an AI client's settings
 //! ```
 
 mod catalog;
 mod config;
+mod debug;
 mod desktop;
 mod dxvk;
 mod error;
@@ -21,6 +25,7 @@ mod gpu;
 mod jobs;
 mod launcher;
 mod mcp;
+mod mcp_server;
 mod scale;
 mod ui;
 
@@ -63,10 +68,10 @@ enum Command {
     Update,
     /// Stop every Windows program in the prefix, Studio included.
     Stop,
-    /// Roblox Studio's MCP server, for AI clients.
+    /// MCP servers for AI clients: Roblox Studio's, and Jenever's own.
     ///
-    /// With no subcommand, runs the server on stdin and stdout; this is the
-    /// command AI clients start. Studio must have "Enable Studio as MCP
+    /// With no subcommand, runs Studio's server on stdin and stdout; this is
+    /// the command AI clients start. Studio must have "Enable Studio as MCP
     /// server" turned on (Assistant > ... > Manage MCP Servers).
     Mcp {
         #[command(subcommand)]
@@ -79,13 +84,25 @@ enum Command {
 
 #[derive(Subcommand)]
 enum McpCommand {
-    /// Add `jenever mcp` to an AI client's user settings.
+    /// Run Jenever's own MCP server on stdin and stdout: it launches Studio
+    /// under any Wine build with extra environment variables or a launch
+    /// command, reads logs, lists processes and attaches winedbg.
+    #[command(name = "self")]
+    Jenever,
+    /// Add an MCP server to an AI client's user settings.
     Add {
         #[arg(value_enum)]
         client: mcp::Client,
+        /// Which server: Studio's (`jenever mcp`) or Jenever's own
+        /// (`jenever mcp self`).
+        #[arg(long, value_enum, default_value = "studio")]
+        server: mcp::Server,
     },
     /// Print settings for any other MCP client.
-    Config,
+    Config {
+        #[arg(long, value_enum, default_value = "studio")]
+        server: mcp::Server,
+    },
 }
 
 fn main() -> ExitCode {
@@ -172,7 +189,7 @@ fn headless(job: Job) -> Result<()> {
                     }
                     return result.map_err(Error::Job);
                 }
-                Event::StudioStarted | Event::StudioExited(_) => {}
+                Event::StudioStarted(_) | Event::StudioExited(_) => {}
             }
         }
         Ok(())
@@ -182,19 +199,20 @@ fn headless(job: Job) -> Result<()> {
 fn run_mcp(action: Option<McpCommand>, verbose: bool) -> Result<()> {
     match action {
         None => match mcp::serve(&Config::load()?, verbose)? {},
-        Some(McpCommand::Add { client }) => {
-            runtime()?.block_on(client.add())?;
+        Some(McpCommand::Jenever) => mcp_server::serve(),
+        Some(McpCommand::Add { client, server }) => {
+            runtime()?.block_on(client.add(server))?;
             eprintln!(
                 "Added {} to {client}. Restart {client} to use it.",
-                mcp::SERVER_NAME
+                server.name()
             );
             Ok(())
         }
-        Some(McpCommand::Config) => {
+        Some(McpCommand::Config { server }) => {
             println!(
                 "Command: {}\n\nFor clients configured with JSON:\n{}",
-                mcp::command_line(),
-                mcp::json_snippet()
+                mcp::command_line(server),
+                mcp::json_snippet(server)
             );
             Ok(())
         }

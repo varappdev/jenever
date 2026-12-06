@@ -69,9 +69,10 @@ pub enum Event {
     Progress(Option<f32>, String),
     /// A Gin build was installed and is now the runtime.
     GinInstalled(String),
-    /// Studio was started; the job is done but its stream stays open
-    /// until Studio exits.
-    StudioStarted,
+    /// Studio was started, with this Linux pid (of the launch command's
+    /// program, if there is one); the job is done but its stream stays
+    /// open until Studio exits.
+    StudioStarted(Option<u32>),
     StudioExited(Option<i32>),
     Finished(Result<(), String>),
 }
@@ -147,7 +148,7 @@ pub fn run(job: Job, config: Config, dark: Option<bool>) -> impl Stream<Item = E
         match result {
             Ok(Some(mut child)) => {
                 reporter.send(Event::Finished(Ok(())));
-                reporter.send(Event::StudioStarted);
+                reporter.send(Event::StudioStarted(child.id()));
                 let code = child.wait().await.ok().and_then(|s| s.code());
                 reporter.send(Event::StudioExited(code));
             }
@@ -405,7 +406,7 @@ async fn prepare(
     match launch {
         Some(args) => {
             r.step("Starting Roblox Studio");
-            Ok(Some(launcher::launch_studio(&prefix, &dir, &args)?))
+            Ok(Some(launcher::launch_studio(config, &prefix, &dir, &args)?))
         }
         None => Ok(None),
     }

@@ -3,7 +3,7 @@
 
 use iced::widget::{
     Column, button, column, container, pick_list, progress_bar, row, rule, scrollable, slider,
-    space, text, text_input, toggler,
+    space, text, text_editor, text_input, toggler,
 };
 use iced::{Alignment, Border, Center, Element, Fill, Length, Shrink, Theme};
 
@@ -68,7 +68,7 @@ impl App {
             space().height(16),
             item("Overview", Page::Overview),
             item("Tools", Page::Tools),
-            item("Studio MCP", Page::Mcp),
+            item("MCP", Page::Mcp),
             item("Fast flags", Page::FastFlags),
             item("Settings", Page::Settings),
             space().height(Fill),
@@ -418,6 +418,42 @@ impl App {
         ))
         .push(group("Wine tools", tool_rows))
         .push(group(
+            "Debugging",
+            vec![
+                item(
+                    "Debugger",
+                    "winedbg in a Wine console; `info proc` lists processes, `attach <pid>` \
+                     debugs one",
+                    button("Open")
+                        .style(button::secondary)
+                        .on_press_maybe(ready.then_some(Message::OpenDebugger(false)))
+                        .into(),
+                ),
+                item(
+                    "Attach the debugger to Studio",
+                    "Pauses Studio in winedbg: `bt all` shows every thread's stack, `cont` \
+                     resumes, `detach` lets go",
+                    button("Attach")
+                        .style(button::secondary)
+                        .on_press_maybe(
+                            self.status
+                                .prefix_running
+                                .then_some(Message::OpenDebugger(true)),
+                        )
+                        .into(),
+                ),
+                item(
+                    "Logs",
+                    "studio.log holds Studio's and Wine's output for the current launch, \
+                     studio.prev.log the one before",
+                    button("Open")
+                        .style(button::secondary)
+                        .on_press(Message::OpenFolder(Dirs::get().logs()))
+                        .into(),
+                ),
+            ],
+        ))
+        .push(group(
             "Processes",
             vec![
                 item(
@@ -446,8 +482,7 @@ impl App {
         .into()
     }
 
-    /// How to let AI clients use Studio's MCP server, with buttons that add
-    /// `jenever mcp` to the common ones.
+    /// The two MCP servers, with buttons that add them to common AI clients.
     fn mcp(&self) -> Element<'_, Message> {
         let s = &self.status;
         let server: Element<'_, Message> = if s.mcp_server {
@@ -458,79 +493,17 @@ impl App {
             badge("Install Studio first", false)
         };
 
-        let client_rows = s
-            .mcp_clients
-            .iter()
-            .map(|c| {
-                let adding = self.mcp_adding.contains(&c.client);
-                let control: Element<'_, Message> = if adding {
-                    text("Adding…").size(13).style(text::secondary).into()
-                } else {
-                    let add = button(if c.added { "Add again" } else { "Add" })
-                        .style(if c.added {
-                            button::secondary
-                        } else {
-                            button::primary
-                        })
-                        .on_press_maybe(c.available.then_some(Message::McpAdd(c.client)));
-                    let mut controls = row![].spacing(8).align_y(Center);
-                    if c.added {
-                        controls = controls.push(badge("Added", true));
-                    }
-                    controls.push(add).into()
-                };
-                let subtitle = if c.available {
-                    c.client.description()
-                } else {
-                    "Not found on this computer".into()
-                };
-                item(c.client.name(), &subtitle, control)
-            })
-            .collect();
-
-        let command = mcp::command_line();
-        let snippet = mcp::json_snippet();
-        let snippet_box = container(
-            column![
-                row![
-                    column![
-                        text("JSON settings").size(15),
-                        text("For clients that read an mcpServers list, such as Claude Desktop builds or Windsurf")
-                            .size(13)
-                            .style(text::secondary),
-                    ]
-                    .spacing(2)
-                    .width(Fill),
-                    button("Copy")
-                        .style(button::secondary)
-                        .on_press(Message::Copy(snippet.clone())),
-                ]
-                .spacing(16)
-                .align_y(Center),
-                container(text(snippet).size(13).font(iced::Font::MONOSPACE))
-                    .padding(12)
-                    .width(Fill)
-                    .style(|theme: &Theme| {
-                        container::Style::default()
-                            .background(theme.extended_palette().background.base.color)
-                            .border(Border::default().rounded(8))
-                    }),
-            ]
-            .spacing(10),
-        )
-        .padding([12, 16])
-        .into();
-
         column![
             text(
-                "Roblox Studio has an MCP server: AI assistants can use it to read and edit the \
-                 places open in Studio, run Luau, playtest and more. Jenever runs it inside the \
-                 prefix as `jenever mcp`, which any assistant on Linux can start."
+                "Jenever offers two MCP servers. Roblox Studio's lets AI assistants read and edit \
+                 the places open in Studio, run Luau and playtest. Jenever's own lets them run \
+                 Studio under a Wine build and debug it: launch it with WINEDEBUG channels or a \
+                 launch command, read the logs, list processes and attach winedbg."
             )
             .size(14)
             .style(text::secondary),
             group(
-                "Roblox Studio",
+                "Roblox Studio's server",
                 vec![
                     item(
                         "Turn the server on",
@@ -551,31 +524,67 @@ impl App {
                     ),
                 ],
             ),
-            group("Add to an assistant", client_rows),
+            group(
+                "Add Studio's server to an assistant",
+                self.client_rows(mcp::Server::Studio)
+            ),
+            group(
+                "Add Jenever's server to an assistant",
+                self.client_rows(mcp::Server::Jenever)
+            ),
             group(
                 "Any other MCP client",
                 vec![
-                    item(
-                        "Command",
-                        &command,
-                        button("Copy")
-                            .style(button::secondary)
-                            .on_press(Message::Copy(command.clone()))
-                            .into(),
-                    ),
-                    snippet_box,
+                    command_row("Studio's server", mcp::Server::Studio),
+                    snippet_box(mcp::Server::Studio),
+                    command_row("Jenever's server", mcp::Server::Jenever),
+                    snippet_box(mcp::Server::Jenever),
                 ],
             ),
             text(
-                "Assistants see and change what is open in Studio; only add ones you trust. \
-                 The command names this copy of Jenever, so add it again after moving Jenever. \
-                 Restart an assistant after adding the server to it."
+                "Assistants with Studio's server see and change what is open in Studio; ones \
+                 with Jenever's can start programs in the prefix and change Jenever's settings. \
+                 Only add assistants you trust. The commands name this copy of Jenever, so add \
+                 them again after moving Jenever. Restart an assistant after adding a server."
             )
             .size(12)
             .style(text::secondary),
         ]
         .spacing(20)
         .into()
+    }
+
+    fn client_rows(&self, server: mcp::Server) -> Vec<Element<'_, Message>> {
+        self.status
+            .mcp_clients
+            .iter()
+            .map(|c| {
+                let added = c.added(server);
+                let control: Element<'_, Message> = if self.mcp_adding.contains(&(c.client, server))
+                {
+                    text("Adding…").size(13).style(text::secondary).into()
+                } else {
+                    let add = button(if added { "Add again" } else { "Add" })
+                        .style(if added {
+                            button::secondary
+                        } else {
+                            button::primary
+                        })
+                        .on_press_maybe(c.available.then_some(Message::McpAdd(c.client, server)));
+                    let mut controls = row![].spacing(8).align_y(Center);
+                    if added {
+                        controls = controls.push(badge("Added", true));
+                    }
+                    controls.push(add).into()
+                };
+                let subtitle = if c.available {
+                    c.client.description()
+                } else {
+                    "Not found on this computer".into()
+                };
+                item(c.client.name(), &subtitle, control)
+            })
+            .collect()
     }
 
     fn settings(&self) -> Element<'_, Message> {
@@ -816,6 +825,7 @@ impl App {
                     ),
                 ],
             ),
+            self.debugging_settings(),
             group(
                 "Display",
                 vec![
@@ -901,6 +911,77 @@ impl App {
     }
 }
 
+impl App {
+    /// The launch command and environment variables, for debugging Wine.
+    fn debugging_settings(&self) -> Element<'_, Message> {
+        let mut env = column![
+            column![
+                text("Environment variables").size(15),
+                text(
+                    "One NAME=value a line, for every Wine command in the prefix, such as \
+                     WINEDEBUG=+seh,+tid or DXVK_HUD=fps. They win over Jenever's own."
+                )
+                .size(13)
+                .style(text::secondary),
+            ]
+            .spacing(2),
+            text_editor(&self.env_editor)
+                .placeholder("WINEDEBUG=+seh,+tid,+timestamp")
+                .on_action(Message::EnvAction)
+                .font(iced::Font::MONOSPACE)
+                .size(13)
+                .height(110),
+        ]
+        .spacing(8);
+        if let Some(e) = &self.env_error {
+            env = env.push(text(e.clone()).size(13).style(text::danger));
+        }
+        let env = env.push(row![
+            space().width(Fill),
+            button("Apply")
+                .style(button::primary)
+                .on_press(Message::ApplyEnv),
+        ]);
+
+        group(
+            "Debugging",
+            vec![
+                container(
+                    column![
+                        column![
+                            text("Launch command").size(15),
+                            text(
+                                "As in Steam: %command% stands for Wine's command line, and \
+                                 leading NAME=value words set variables. For example \
+                                 strace -f -o /tmp/studio.strace %command%. Empty starts \
+                                 Wine directly."
+                            )
+                            .size(13)
+                            .style(text::secondary),
+                        ]
+                        .spacing(2),
+                        row![
+                            text_input("%command%", &self.drafts.launch_command)
+                                .on_input(Message::LaunchCommandInput)
+                                .on_submit(Message::ApplyLaunchCommand)
+                                .font(iced::Font::MONOSPACE)
+                                .width(Fill),
+                            button("Apply")
+                                .style(button::primary)
+                                .on_press(Message::ApplyLaunchCommand),
+                        ]
+                        .spacing(8),
+                    ]
+                    .spacing(8),
+                )
+                .padding([12, 16])
+                .into(),
+                container(env).padding([12, 16]).into(),
+            ],
+        )
+    }
+}
+
 /// A titled box of rows with separators between them, like a libadwaita
 /// preferences group.
 pub(super) fn group<'a>(title: &'a str, rows: Vec<Element<'a, Message>>) -> Element<'a, Message> {
@@ -983,4 +1064,51 @@ pub(super) fn card(theme: &Theme) -> container::Style {
     container::Style::default()
         .background(palette.background.weak.color)
         .border(Border::default().rounded(12))
+}
+
+fn command_row<'a>(title: &'a str, server: mcp::Server) -> Element<'a, Message> {
+    let command = mcp::command_line(server);
+    item(
+        title,
+        &command,
+        button("Copy")
+            .style(button::secondary)
+            .on_press(Message::Copy(command.clone()))
+            .into(),
+    )
+}
+
+/// An `mcpServers` snippet for a server, for clients without a button.
+fn snippet_box<'a>(server: mcp::Server) -> Element<'a, Message> {
+    let snippet = mcp::json_snippet(server);
+    container(
+        column![
+            row![
+                column![
+                    text("JSON settings").size(15),
+                    text("For clients that read an mcpServers list, such as Claude Desktop builds or Windsurf")
+                        .size(13)
+                        .style(text::secondary),
+                ]
+                .spacing(2)
+                .width(Fill),
+                button("Copy")
+                    .style(button::secondary)
+                    .on_press(Message::Copy(snippet.clone())),
+            ]
+            .spacing(16)
+            .align_y(Center),
+            container(text(snippet).size(13).font(iced::Font::MONOSPACE))
+                .padding(12)
+                .width(Fill)
+                .style(|theme: &Theme| {
+                    container::Style::default()
+                        .background(theme.extended_palette().background.base.color)
+                        .border(Border::default().rounded(8))
+                }),
+        ]
+        .spacing(10),
+    )
+    .padding([12, 16])
+    .into()
 }

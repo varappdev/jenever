@@ -155,7 +155,26 @@ pub enum Error {
     #[error("{name}'s value must be text, a number or true/false, not {value}")]
     BadFlagValue { name: String, value: String },
 
-    // The MCP server and AI clients.
+    // Debugging.
+    #[error("the launch command has an unclosed quote: {0}")]
+    BadLaunchCommand(String),
+
+    #[error("expected NAME=value, not {0:?}")]
+    BadEnvLine(String),
+
+    #[error("no {0} is running in the prefix")]
+    NoSuchProcess(String),
+
+    #[error("there is no log named {0:?}")]
+    NoSuchLog(String),
+
+    #[error("{0} took too long")]
+    Timeout(&'static str),
+
+    #[error("winedbg's gdb server stopped: {0}")]
+    GdbServer(String),
+
+    // The MCP servers and AI clients.
     #[error("the prefix is not set up yet; run `jenever setup` or open Jenever")]
     McpNeedsPrefix,
 
@@ -164,6 +183,9 @@ pub enum Error {
 
     #[error("this Studio version ({0}) has no {exe}; run `jenever update`", exe = crate::mcp::STUDIO_MCP_EXE)]
     NoStudioMcp(String),
+
+    #[error("Jenever's MCP server: {0}")]
+    Mcp(String),
 
     #[error("`{0}` is not on PATH")]
     NotOnPath(&'static str),

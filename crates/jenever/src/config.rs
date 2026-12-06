@@ -1,5 +1,6 @@
 //! The launcher's settings and where it keeps its files.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, IoContext, Result};
@@ -49,6 +50,14 @@ pub struct Config {
     /// Render on the dedicated GPU of a hybrid-graphics system (PRIME
     /// offload), when there is one.
     pub dedicated_gpu: bool,
+    /// How Studio is started, as in Steam's launch options: `%command%`
+    /// stands for Wine's command line, as in `strace -f -o s.log %command%`;
+    /// without it the command goes at the end. Leading `NAME=value` words
+    /// set environment variables. Empty starts Wine directly.
+    pub launch_command: String,
+    /// Environment variables for every Wine command in the prefix, such as
+    /// `WINEDEBUG`; they win over the ones Jenever sets.
+    pub env: BTreeMap<String, String>,
 }
 
 impl Default for Config {
@@ -63,6 +72,8 @@ impl Default for Config {
             match_system_theme: true,
             dxvk: true,
             dedicated_gpu: false,
+            launch_command: String::new(),
+            env: BTreeMap::new(),
         }
     }
 }

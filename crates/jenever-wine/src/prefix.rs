@@ -86,6 +86,8 @@ impl Prefix {
     }
 
     /// Sets an environment variable for commands started from this `Prefix`.
+    /// `WINEDLLOVERRIDES` is added to the prefix's own overrides rather than
+    /// replacing them.
     pub fn with_env(mut self, key: impl Into<OsString>, value: impl Into<OsString>) -> Self {
         self.env.push((key.into(), Some(value.into())));
         self
@@ -214,20 +216,32 @@ impl Prefix {
             .map(|(d, m)| (d.as_str(), *m))
             .chain(extra_overrides.iter().copied());
         let mut overrides = dll_overrides_env(ours);
-        if let Some(inherited) = std::env::var("WINEDLLOVERRIDES")
-            .ok()
-            .filter(|v| !v.is_empty())
-        {
+        // The inherited value, then any given with `with_env`, go after
+        // ours rather than replacing them.
+        let inherited = std::env::var_os("WINEDLLOVERRIDES");
+        let given = self
+            .env
+            .iter()
+            .filter(|(k, _)| k == "WINEDLLOVERRIDES")
+            .filter_map(|(_, v)| v.as_ref());
+        for extra in inherited.iter().chain(given) {
+            let extra = extra.to_string_lossy();
+            if extra.is_empty() {
+                continue;
+            }
             if !overrides.is_empty() {
                 overrides.push(';');
             }
-            overrides.push_str(&inherited);
+            overrides.push_str(&extra);
         }
         if !overrides.is_empty() {
             cmd.env("WINEDLLOVERRIDES", overrides);
         }
 
         for (key, value) in &self.env {
+            if key == "WINEDLLOVERRIDES" && value.is_some() {
+                continue;
+            }
             match value {
                 Some(value) => cmd.env(key, value),
                 None => cmd.env_remove(key),

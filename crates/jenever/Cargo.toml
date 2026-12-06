@@ -15,9 +15,12 @@ jenever-wine.workspace = true
 open.workspace = true
 reqwest.workspace = true
 rfd.workspace = true
+rmcp.workspace = true
+schemars.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["preserve_order"] }
 sha2.workspace = true
+shlex.workspace = true
 tar.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "process", "rt", "macros", "io-util", "time"] }

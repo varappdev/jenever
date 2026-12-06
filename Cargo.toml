@@ -42,6 +42,11 @@ tempfile = "3"
 
 # Command line
 clap = { version = "4.6.10", features = ["derive"] }
+shlex = "2.0.1"
+
+# MCP
+rmcp = { version = "3.12.1", features = ["server", "macros", "transport-io"] }
+schemars = "1"
 
 # GUI and desktop integration
 open = "5.4.5"

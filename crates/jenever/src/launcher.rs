@@ -11,7 +11,7 @@ use jenever_wine::{CreateOptions, Prefix, WineRuntime};
 
 use crate::config::{Config, Dirs, WineChoice};
 use crate::error::{Error, IoContext, Result};
-use crate::{gin, gpu, scale};
+use crate::{debug, gin, gpu, scale};
 
 /// The Wine build the settings point at.
 pub fn runtime(config: &Config) -> Result<WineRuntime> {
@@ -45,6 +45,10 @@ pub fn prefix(config: &Config) -> Result<Prefix> {
         for (key, value) in gpu.env() {
             prefix = prefix.with_env(key, value);
         }
+    }
+    // Last, so they win over Jenever's own.
+    for (key, value) in &config.env {
+        prefix = prefix.with_env(key, value);
     }
     Ok(prefix)
 }
@@ -263,10 +267,15 @@ pub async fn install_webview2(prefix: &Prefix, deployment_dir: &Path) -> Result<
     Ok(())
 }
 
-/// Starts Studio. Arguments are passed on as Studio's Windows registration
-/// would: links as they are, and Unix paths of existing files as Windows
-/// paths.
+/// Starts Studio, through the settings' launch command. Arguments are
+/// passed on as Studio's Windows registration would: links as they are,
+/// and Unix paths of existing files as Windows paths.
+///
+/// Each launch gets a fresh `studio.log`; the one before is kept as
+/// `studio.prev.log`. Studio gets its own process group, so it outlives
+/// whatever started it.
 pub fn launch_studio(
+    config: &Config,
     prefix: &Prefix,
     deployment_dir: &Path,
     args: &[OsString],
@@ -281,17 +290,25 @@ pub fn launch_studio(
             cmd.arg(arg);
         }
     }
-    let (stdout, stderr) = log_output("studio")?;
-    tracing::info!("starting Studio; log: {}", Dirs::get().logs().display());
+    let mut cmd = debug::wrap(&config.launch_command, cmd)?;
+    let log = studio_log();
+    let (stdout, stderr) = log_files(&log, true)?;
+    tracing::info!("starting Studio; log: {}", log.display());
     cmd.stdin(Stdio::null())
         .stdout(stdout)
         .stderr(stderr)
         .kill_on_drop(false)
+        .process_group(0)
         .spawn()
         .map_err(|source| Error::Spawn {
-            program: exe,
+            program: cmd.as_std().get_program().into(),
             source,
         })
+}
+
+/// Where Studio's output (and Wine's, with it) goes.
+pub fn studio_log() -> PathBuf {
+    Dirs::get().logs().join("studio.log")
 }
 
 /// Wine's own programs, as Bottles offers them.
@@ -410,15 +427,25 @@ fn spawn_detached(mut cmd: tokio::process::Command, log: &str) -> Result<()> {
 /// stderr. Wine's output goes to a file and never to a pipe: background
 /// Wine processes inherit the pipe and reading it would wait for them too.
 fn log_output(name: &str) -> Result<(std::fs::File, std::fs::File)> {
-    let dir = Dirs::get().logs();
-    std::fs::create_dir_all(&dir).at(&dir)?;
-    let path = dir.join(format!("{name}.log"));
+    log_files(&Dirs::get().logs().join(format!("{name}.log")), false)
+}
+
+/// Opens a log for a program's stdout and stderr: appending, or `fresh`,
+/// keeping the old one as `<name>.prev.log`.
+pub(crate) fn log_files(path: &Path, fresh: bool) -> Result<(std::fs::File, std::fs::File)> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).at(dir)?;
+    }
+    if fresh && path.exists() {
+        let prev = path.with_extension("prev.log");
+        std::fs::rename(path, &prev).at(&prev)?;
+    }
     let file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
-        .open(&path)
-        .at(&path)?;
-    Ok((file.try_clone().at(&path)?, file))
+        .open(path)
+        .at(path)?;
+    Ok((file.try_clone().at(path)?, file))
 }
 
 /// Deletes the prefix, Studio and everything installed in it.

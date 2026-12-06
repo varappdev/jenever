@@ -13,14 +13,15 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use iced::task::Handle;
+use iced::widget::text_editor;
 use iced::{Subscription, Task};
 
 use crate::config::{Config, Dirs, WineChoice};
 use crate::gin::{self, Release};
 use crate::jobs::{self, Event, Job};
 use crate::launcher::{self, Tool};
-use crate::mcp::{self, Client};
-use crate::{desktop, dxvk};
+use crate::mcp::{self, Client, Server};
+use crate::{debug, desktop, dxvk};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -61,12 +62,23 @@ pub struct Status {
     pub system_dpi: Option<u32>,
 }
 
-/// An AI client, as the Studio MCP page shows it.
+/// An AI client, as the MCP page shows it.
 #[derive(Debug, Clone, Copy)]
 pub struct ClientStatus {
     pub client: Client,
     pub available: bool,
-    pub added: bool,
+    /// Whether it has Studio's server and Jenever's.
+    pub added_studio: bool,
+    pub added_jenever: bool,
+}
+
+impl ClientStatus {
+    pub fn added(&self, server: Server) -> bool {
+        match server {
+            Server::Studio => self.added_studio,
+            Server::Jenever => self.added_jenever,
+        }
+    }
 }
 
 pub struct RunningJob {
@@ -83,6 +95,7 @@ pub struct Drafts {
     pub custom_wine: String,
     pub prefix: String,
     pub channel: String,
+    pub launch_command: String,
 }
 
 pub struct App {
@@ -102,8 +115,11 @@ pub struct App {
     pub system_dark: Option<bool>,
     /// `jenever run`'s arguments, held until the colour scheme is known.
     pending_launch: Option<Vec<OsString>>,
-    /// AI clients the MCP server is being added to.
-    pub mcp_adding: Vec<Client>,
+    /// AI clients an MCP server is being added to.
+    pub mcp_adding: Vec<(Client, Server)>,
+    /// The environment variables being edited, one `NAME=value` a line.
+    pub env_editor: text_editor::Content,
+    pub env_error: Option<String>,
     /// The fast flags page.
     pub flags: flags::Flags,
 }
@@ -131,8 +147,11 @@ pub enum Message {
     OpenFolder(PathBuf),
     OpenUrl(&'static str),
     Copy(String),
-    McpAdd(Client),
-    McpAdded(Client, Result<(), String>),
+    McpAdd(Client, Server),
+    McpAdded(Client, Server, Result<(), String>),
+    /// Opens winedbg in a Wine console, attached to Studio if `true`.
+    OpenDebugger(bool),
+    StudioPid(Result<u32, String>),
     Flags(flags::FlagMessage),
 
     // Settings
@@ -148,6 +167,10 @@ pub enum Message {
     ApplyPrefix,
     ChannelInput(String),
     ApplyChannel,
+    LaunchCommandInput(String),
+    ApplyLaunchCommand,
+    EnvAction(text_editor::Action),
+    ApplyEnv,
     UpdateOnLaunch(bool),
     Wayland(bool),
     Dxvk(bool),
@@ -205,7 +228,9 @@ impl App {
             },
             prefix: config.prefix.display().to_string(),
             channel: config.channel.clone(),
+            launch_command: config.launch_command.clone(),
         };
+        let env_editor = text_editor::Content::with_text(&debug::format_env(&config.env));
         let mut app = App {
             mode: mode.clone(),
             page: Page::Overview,
@@ -221,6 +246,8 @@ impl App {
             system_dark: None,
             pending_launch: None,
             mcp_adding: Vec::new(),
+            env_editor,
+            env_error: None,
             flags,
         };
         // In launch mode, Studio starts once the colour scheme is known,
@@ -412,23 +439,27 @@ impl App {
                 self.notice = Some("Copied to the clipboard.".into());
                 iced::clipboard::write(text)
             }
-            Message::McpAdd(client) => {
-                if self.mcp_adding.contains(&client) {
+            Message::McpAdd(client, server) => {
+                if self.mcp_adding.contains(&(client, server)) {
                     return Task::none();
                 }
-                self.mcp_adding.push(client);
+                self.mcp_adding.push((client, server));
                 Task::perform(
-                    async move { client.add().await.map_err(|e| format!("{e:#}")) },
-                    move |result| Message::McpAdded(client, result),
+                    async move { client.add(server).await.map_err(|e| format!("{e:#}")) },
+                    move |result| Message::McpAdded(client, server, result),
                 )
             }
-            Message::McpAdded(client, result) => {
-                self.mcp_adding.retain(|c| *c != client);
+            Message::McpAdded(client, server, result) => {
+                self.mcp_adding.retain(|c| *c != (client, server));
+                let what = match server {
+                    Server::Studio => "Roblox Studio",
+                    Server::Jenever => "Jenever",
+                };
                 match result {
                     Ok(()) => {
                         self.error = None;
                         self.notice = Some(format!(
-                            "Added Roblox Studio to {client}. Restart {client} to use it."
+                            "Added {what} to {client}. Restart {client} to use it."
                         ));
                     }
                     Err(e) => self.error = Some(format!("Could not add it to {client}: {e}")),
@@ -436,6 +467,49 @@ impl App {
                 self.refresh()
             }
             Message::Flags(message) => self.update_flags(message),
+            Message::OpenDebugger(false) => {
+                match launcher::prefix(&self.config).and_then(|p| debug::winedbg_console(&p, None))
+                {
+                    Ok(()) => self.notice = Some("Started winedbg.".into()),
+                    Err(e) => self.error = Some(format!("{e:#}")),
+                }
+                Task::none()
+            }
+            Message::OpenDebugger(true) => {
+                let config = self.config.clone();
+                Task::perform(
+                    async move {
+                        let prefix = launcher::prefix(&config).map_err(|e| format!("{e:#}"))?;
+                        if !prefix.is_running() {
+                            return Err("Roblox Studio is not running.".into());
+                        }
+                        debug::find_process(&prefix, None)
+                            .await
+                            .map(|p| p.pid)
+                            .map_err(|e| format!("{e:#}"))
+                    },
+                    Message::StudioPid,
+                )
+            }
+            Message::StudioPid(Ok(pid)) => {
+                match launcher::prefix(&self.config)
+                    .and_then(|p| debug::winedbg_console(&p, Some(pid)))
+                {
+                    Ok(()) => {
+                        self.notice = Some(format!(
+                            "Attached winedbg to Studio (process {pid:#x}). Studio is paused \
+                             until you type `cont`; `bt all` shows every thread's stack, and \
+                             `detach` lets go. Closing winedbg while attached ends Studio."
+                        ))
+                    }
+                    Err(e) => self.error = Some(format!("{e:#}")),
+                }
+                Task::none()
+            }
+            Message::StudioPid(Err(e)) => {
+                self.error = Some(format!("Could not attach the debugger: {e}"));
+                Task::none()
+            }
             Message::OpenFolder(dir) => {
                 let _ = std::fs::create_dir_all(&dir);
                 if let Err(e) = open::that_detached(&dir) {
@@ -568,6 +642,50 @@ impl App {
                 ));
                 Task::none()
             }
+            Message::LaunchCommandInput(s) => {
+                self.drafts.launch_command = s;
+                Task::none()
+            }
+            Message::ApplyLaunchCommand => {
+                let command = self.drafts.launch_command.trim().to_owned();
+                if let Err(e) = debug::wrap(&command, tokio::process::Command::new("wine")) {
+                    self.error = Some(format!("{e:#}"));
+                    return Task::none();
+                }
+                self.config.launch_command = command;
+                self.drafts.launch_command = self.config.launch_command.clone();
+                self.save();
+                self.notice = Some(if self.config.launch_command.is_empty() {
+                    "Studio starts with Wine directly.".into()
+                } else {
+                    "Launch command saved; it applies the next time Studio starts.".into()
+                });
+                Task::none()
+            }
+            Message::EnvAction(action) => {
+                if action.is_edit() {
+                    self.env_error = None;
+                }
+                self.env_editor.perform(action);
+                Task::none()
+            }
+            Message::ApplyEnv => {
+                match debug::parse_env(&self.env_editor.text()) {
+                    Ok(env) => {
+                        self.config.env = env;
+                        self.env_editor =
+                            text_editor::Content::with_text(&debug::format_env(&self.config.env));
+                        self.env_error = None;
+                        self.save();
+                        self.notice = Some(
+                            "Environment saved; it applies to Wine commands started from now on."
+                                .into(),
+                        );
+                    }
+                    Err(e) => self.env_error = Some(format!("{e:#}")),
+                }
+                Task::none()
+            }
             Message::UpdateOnLaunch(on) => {
                 self.config.update_on_launch = on;
                 self.save();
@@ -652,7 +770,7 @@ impl App {
                 self.save();
                 Task::none()
             }
-            Event::StudioStarted => {
+            Event::StudioStarted(_) => {
                 self.studio_running = true;
                 if matches!(self.mode, Mode::Launch(_)) {
                     // Studio carries on without us.
@@ -734,7 +852,8 @@ async fn load_status(config: Config) -> Status {
             .map(|client| ClientStatus {
                 client,
                 available: client.is_available(),
-                added: client.is_added(),
+                added_studio: client.is_added(Server::Studio),
+                added_jenever: client.is_added(Server::Jenever),
             })
             .collect()
     })
