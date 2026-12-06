@@ -56,7 +56,9 @@ impl Manifest {
                 .map_err(|_| Error::InvalidManifest(format!("Invalid manifest file size: {s}")))
         };
         let packages = lines
-            .as_chunks::<4>().0.iter()
+            .as_chunks::<4>()
+            .0
+            .iter()
             .map(|c| {
                 let md5 = c[1].to_ascii_lowercase();
                 if md5.len() != 32 || !md5.bytes().all(|b| b.is_ascii_hexdigit()) {

@@ -42,7 +42,10 @@ impl Gpu {
             ]);
         } else {
             // Mesa: amdgpu, Intel Arc, nouveau.
-            env.push(("DRI_PRIME", format!("pci-{}", self.pci.replace([':', '.'], "_"))));
+            env.push((
+                "DRI_PRIME",
+                format!("pci-{}", self.pci.replace([':', '.'], "_")),
+            ));
         }
         env
     }
@@ -106,7 +109,9 @@ fn scan(drm: &Path) -> Vec<Gpu> {
     cards.sort();
     for card in cards {
         let device = card.join("device");
-        let Some(gpu) = read_gpu(&device) else { continue };
+        let Some(gpu) = read_gpu(&device) else {
+            continue;
+        };
         if !gpus.iter().any(|g| g.pci == gpu.pci) {
             gpus.push(gpu);
         }
@@ -120,7 +125,13 @@ fn read_gpu(device: &Path) -> Option<Gpu> {
         u16::from_str_radix(text.trim().trim_start_matches("0x"), 16).ok()
     };
     let link_name = |p: PathBuf| -> Option<String> {
-        Some(std::fs::canonicalize(p).ok()?.file_name()?.to_str()?.to_owned())
+        Some(
+            std::fs::canonicalize(p)
+                .ok()?
+                .file_name()?
+                .to_str()?
+                .to_owned(),
+        )
     };
     let vendor = hex("vendor")?;
     let device_id = hex("device")?;

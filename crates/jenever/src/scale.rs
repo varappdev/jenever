@@ -76,10 +76,7 @@ fn wayland_scale() -> Option<f64> {
         if version < 2 {
             continue;
         }
-        let output: wl_output::WlOutput =
-            globals
-                .registry()
-                .bind(name, version.min(4), &qh, index);
+        let output: wl_output::WlOutput = globals.registry().bind(name, version.min(4), &qh, index);
         if let Some(manager) = &manager {
             manager.get_xdg_output(&output, &qh, index);
         }
@@ -205,7 +202,10 @@ mod tests {
 
     #[test]
     fn xft() {
-        assert_eq!(parse_xft_dpi("Xft.antialias:\t1\nXft.dpi:\t192\n"), Some(192));
+        assert_eq!(
+            parse_xft_dpi("Xft.antialias:\t1\nXft.dpi:\t192\n"),
+            Some(192)
+        );
         assert_eq!(parse_xft_dpi("Xft.dpi:\t120.0\n"), Some(120));
         assert_eq!(parse_xft_dpi("*background:\tblack\n"), None);
     }
@@ -219,13 +219,48 @@ mod tests {
             logical,
         };
         let scale = |o: Output| o.scale();
-        assert_eq!(scale(output(Some((3840, 2160)), Some((1920, 1080)), Some(2), false)), Some(2.0));
-        assert_eq!(scale(output(Some((2560, 1600)), Some((2048, 1280)), Some(2), false)), Some(1.25));
-        assert_eq!(scale(output(Some((2880, 1800)), Some((1920, 1200)), Some(2), false)), Some(1.5));
+        assert_eq!(
+            scale(output(
+                Some((3840, 2160)),
+                Some((1920, 1080)),
+                Some(2),
+                false
+            )),
+            Some(2.0)
+        );
+        assert_eq!(
+            scale(output(
+                Some((2560, 1600)),
+                Some((2048, 1280)),
+                Some(2),
+                false
+            )),
+            Some(1.25)
+        );
+        assert_eq!(
+            scale(output(
+                Some((2880, 1800)),
+                Some((1920, 1200)),
+                Some(2),
+                false
+            )),
+            Some(1.5)
+        );
         // Portrait: the mode stays landscape.
-        assert_eq!(scale(output(Some((3840, 2160)), Some((1080, 1920)), Some(2), true)), Some(2.0));
+        assert_eq!(
+            scale(output(
+                Some((3840, 2160)),
+                Some((1080, 1920)),
+                Some(2),
+                true
+            )),
+            Some(2.0)
+        );
         // No xdg-output.
-        assert_eq!(scale(output(Some((3840, 2160)), None, Some(2), false)), Some(2.0));
+        assert_eq!(
+            scale(output(Some((3840, 2160)), None, Some(2), false)),
+            Some(2.0)
+        );
         assert_eq!(scale(Output::default()), None);
         assert_eq!(dpi(1.25), 120);
         assert_eq!(dpi(1.75), 168);

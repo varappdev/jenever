@@ -209,9 +209,8 @@ impl App {
                     self.flags.new_name = s;
                     let kind = fflags::parse_name(self.flags.new_name.trim()).ok();
                     if kind.map(|k| k.1) != old_kind.map(|k| k.1) {
-                        self.flags.new_value = kind
-                            .map_or("", |(_, kind)| kind.default_value())
-                            .to_owned();
+                        self.flags.new_value =
+                            kind.map_or("", |(_, kind)| kind.default_value()).to_owned();
                     }
                 }
                 self.flags.add_error = None;
@@ -294,9 +293,9 @@ impl App {
                             .pick_file()
                             .await?;
                         Some(
-                            tokio::fs::read_to_string(file.path())
-                                .await
-                                .map_err(|e| format!("Could not read {}: {e}", file.path().display())),
+                            tokio::fs::read_to_string(file.path()).await.map_err(|e| {
+                                format!("Could not read {}: {e}", file.path().display())
+                            }),
                         )
                     },
                     |r| FlagMessage::Imported(r).into(),
@@ -332,7 +331,10 @@ impl App {
             }
             M::Exported(Ok(None)) => {}
             M::Exported(Ok(Some(path))) => {
-                self.notice = Some(format!("Saved the flags that are on to {}.", path.display()))
+                self.notice = Some(format!(
+                    "Saved the flags that are on to {}.",
+                    path.display()
+                ))
             }
             M::Exported(Err(e)) => self.error = Some(e),
             M::CopyJson => {
@@ -367,10 +369,21 @@ impl App {
                 if let Some(flag) = self.flags.set.remove(&old) {
                     match self.flags.set.get_mut(&new) {
                         // Already there: the renamed one's setting wins.
-                        Some(existing) => *existing = Flag { name: new.clone(), ..flag },
+                        Some(existing) => {
+                            *existing = Flag {
+                                name: new.clone(),
+                                ..flag
+                            }
+                        }
                         None => {
                             let at = self.flags.set.flags.len();
-                            self.flags.set.flags.insert(at, Flag { name: new.clone(), ..flag });
+                            self.flags.set.flags.insert(
+                                at,
+                                Flag {
+                                    name: new.clone(),
+                                    ..flag
+                                },
+                            );
                         }
                     }
                 }
@@ -379,7 +392,8 @@ impl App {
             }
             M::Suggestion(name) => {
                 let kind = fflags::parse_name(&name).ok().map(|(_, k)| k);
-                let value_fits = kind.is_some_and(|k| fflags::check_value(k, &self.flags.new_value).is_ok());
+                let value_fits =
+                    kind.is_some_and(|k| fflags::check_value(k, &self.flags.new_value).is_ok());
                 if !value_fits || self.flags.new_value.is_empty() {
                     self.flags.new_value = kind.map_or("", |k| k.default_value()).to_owned();
                 }
@@ -433,10 +447,14 @@ impl App {
 
     /// Saves the list and gives it to the installed Studio.
     fn commit(&mut self) {
-        let result = self.flags.set.save().and_then(|()| match &self.status.studio_dir {
-            Some(dir) => self.flags.set.write_to(dir),
-            None => Ok(()),
-        });
+        let result = self
+            .flags
+            .set
+            .save()
+            .and_then(|()| match &self.status.studio_dir {
+                Some(dir) => self.flags.set.write_to(dir),
+                None => Ok(()),
+            });
         match result {
             Ok(()) => {
                 self.flags.managed = true;
@@ -450,7 +468,8 @@ impl App {
         let name = self.flags.new_name.trim().to_owned();
         let value = self.flags.new_value.clone();
         if name.is_empty() {
-            self.flags.add_error = Some("Type a flag's name, such as FFlagDebugGraphicsPreferVulkan".into());
+            self.flags.add_error =
+                Some("Type a flag's name, such as FFlagDebugGraphicsPreferVulkan".into());
             return;
         }
         let kind = match fflags::parse_name(&name) {
@@ -501,8 +520,7 @@ impl App {
                     .iter()
                     .filter(|f| issue(f, catalog).is_some())
                     .count();
-                let mut notice =
-                    format!("Imported from {source}: {added} new, {changed} changed.");
+                let mut notice = format!("Imported from {source}: {added} new, {changed} changed.");
                 if problems > 0 {
                     notice += &format!(
                         " {problems} are invalid or not in Studio; filter by problems to see which."
@@ -590,9 +608,13 @@ impl App {
             ]
             .width(Fill),
             undo,
-            button(if f.json.is_some() { "Back to the list" } else { "Edit as JSON" })
-                .style(button::secondary)
-                .on_press(FlagMessage::EditJson(f.json.is_none()).into()),
+            button(if f.json.is_some() {
+                "Back to the list"
+            } else {
+                "Edit as JSON"
+            })
+            .style(button::secondary)
+            .on_press(FlagMessage::EditJson(f.json.is_none()).into()),
         ]
         .spacing(8)
         .align_y(Center);
@@ -609,10 +631,8 @@ impl App {
                     "Jenever's list: {}{}",
                     FlagSet::path().display(),
                     match &self.status.studio_dir {
-                        Some(dir) => format!(
-                            "\nStudio's file: {}",
-                            fflags::studio_file(dir).display()
-                        ),
+                        Some(dir) =>
+                            format!("\nStudio's file: {}", fflags::studio_file(dir).display()),
                         None => "\nStudio is not installed; it gets the flags when it is.".into(),
                     }
                 ))
@@ -634,38 +654,50 @@ impl App {
                 .count(),
             None => 0,
         };
-        let (line, style): (String, fn(&Theme) -> text::Style) =
-            match (&f.catalog, &f.catalog_error, f.catalog_loading) {
-                (None, _, true) => ("Getting Studio's list of flags…".into(), text::secondary),
-                (None, Some(e), false) => (
-                    format!("Studio's list of flags could not be downloaded, so unknown flags are not marked: {e}"),
-                    text::danger,
+        let (line, style): (String, fn(&Theme) -> text::Style) = match (
+            &f.catalog,
+            &f.catalog_error,
+            f.catalog_loading,
+        ) {
+            (None, _, true) => ("Getting Studio's list of flags…".into(), text::secondary),
+            (None, Some(e), false) => (
+                format!(
+                    "Studio's list of flags could not be downloaded, so unknown flags are not marked: {e}"
                 ),
-                (None, None, false) => (
-                    "Studio's list of flags has not been downloaded yet.".into(),
-                    text::secondary,
-                ),
-                (Some(c), error, loading) => {
-                    let build = match (&c.version, &self.status.studio) {
-                        (Some(v), Some(installed)) if v == installed => {
-                            "the Studio you have".to_owned()
-                        }
-                        (Some(v), Some(_)) => format!("{v}, not the Studio you have"),
-                        (Some(v), None) => v.clone(),
-                        (None, _) => "the newest Studio".into(),
-                    };
-                    let mut line = format!("{} flags in {build}.", c.len());
-                    if unknown > 0 {
-                        line += &format!(" {unknown} of yours are not among them.");
+                text::danger,
+            ),
+            (None, None, false) => (
+                "Studio's list of flags has not been downloaded yet.".into(),
+                text::secondary,
+            ),
+            (Some(c), error, loading) => {
+                let build = match (&c.version, &self.status.studio) {
+                    (Some(v), Some(installed)) if v == installed => {
+                        "the Studio you have".to_owned()
                     }
-                    if loading {
-                        line += " Checking for a newer list…";
-                    } else if let Some(e) = error {
-                        line += &format!(" A newer list could not be downloaded: {e}");
-                    }
-                    (line, if error.is_some() { text::warning } else { text::secondary })
+                    (Some(v), Some(_)) => format!("{v}, not the Studio you have"),
+                    (Some(v), None) => v.clone(),
+                    (None, _) => "the newest Studio".into(),
+                };
+                let mut line = format!("{} flags in {build}.", c.len());
+                if unknown > 0 {
+                    line += &format!(" {unknown} of yours are not among them.");
                 }
-            };
+                if loading {
+                    line += " Checking for a newer list…";
+                } else if let Some(e) = error {
+                    line += &format!(" A newer list could not be downloaded: {e}");
+                }
+                (
+                    line,
+                    if error.is_some() {
+                        text::warning
+                    } else {
+                        text::secondary
+                    },
+                )
+            }
+        };
         let channel = (self.config.channel != "production").then(|| {
             text(format!(
                 "The list follows production; flags only in the {} channel are marked as unknown.",
@@ -680,18 +712,15 @@ impl App {
         }
         container(
             row![
-                column![
-                    text("Studio's flags").size(15),
-                    col,
-                ]
-                .spacing(2)
-                .width(Fill),
+                column![text("Studio's flags").size(15), col,]
+                    .spacing(2)
+                    .width(Fill),
                 button("Tracker")
                     .style(button::text)
                     .on_press(Message::OpenUrl(catalog::TRACKER_URL)),
-                button("Refresh")
-                    .style(button::secondary)
-                    .on_press_maybe((!f.catalog_loading).then_some(FlagMessage::RefreshCatalog.into())),
+                button("Refresh").style(button::secondary).on_press_maybe(
+                    (!f.catalog_loading).then_some(FlagMessage::RefreshCatalog.into())
+                ),
             ]
             .spacing(8)
             .align_y(Center),
@@ -716,10 +745,12 @@ impl App {
                 item(
                     preset.title,
                     preset.description,
-                    pick_list(options, selected, |c| FlagMessage::Preset(c.preset, c.choice).into())
-                        .placeholder("Custom")
-                        .width(150)
-                        .into(),
+                    pick_list(options, selected, |c| {
+                        FlagMessage::Preset(c.preset, c.choice).into()
+                    })
+                    .placeholder("Custom")
+                    .width(150)
+                    .into(),
                 )
             })
             .collect()
@@ -757,7 +788,9 @@ impl App {
             (None, Ok((scope, kind)), name) => {
                 let what = format!("A {} {} flag", scope.label(), kind.label());
                 match f.catalog.as_ref().map(|c| c.lookup(name)) {
-                    Some(Lookup::Unknown { suggestion: Some(s) }) => text(format!(
+                    Some(Lookup::Unknown {
+                        suggestion: Some(s),
+                    }) => text(format!(
                         "{what}, but Studio has no flag by this name. Did you mean {s}?"
                     ))
                     .size(13)
@@ -794,7 +827,9 @@ impl App {
         } else {
             iced::widget::scrollable(suggestions)
                 .direction(iced::widget::scrollable::Direction::Horizontal(
-                    iced::widget::scrollable::Scrollbar::new().width(4).scroller_width(4),
+                    iced::widget::scrollable::Scrollbar::new()
+                        .width(4)
+                        .scroller_width(4),
                 ))
                 .spacing(4)
                 .into()
@@ -829,7 +864,8 @@ impl App {
             text_input("Search flags", &f.search)
                 .on_input(|s| FlagMessage::Search(s).into())
                 .width(Fill),
-            pick_list(Filter::ALL, Some(f.filter), |x| FlagMessage::Filter(x).into()),
+            pick_list(Filter::ALL, Some(f.filter), |x| FlagMessage::Filter(x)
+                .into()),
             button("All on")
                 .style(button::secondary)
                 .on_press(FlagMessage::SetAll(true).into()),
@@ -857,7 +893,10 @@ impl App {
         if visible.len() > MAX_ROWS {
             rows.push(item(
                 "More flags",
-                &format!("Showing {MAX_ROWS} of {}; search to find the rest", visible.len()),
+                &format!(
+                    "Showing {MAX_ROWS} of {}; search to find the rest",
+                    visible.len()
+                ),
                 badge("…", false),
             ));
         }
@@ -992,30 +1031,33 @@ fn flag_row<'a>(flag: &'a Flag, catalog: Option<&Catalog>) -> Element<'a, Messag
     let name = flag.name.clone();
     let problem = flag.problem();
     let kind = flag.kind();
-    let subtitle: Element<'_, Message> = match (issue(flag, catalog), fflags::parse_name(&flag.name)) {
-        (Some(Issue::Invalid(p)), _) => text(p).size(12).style(text::danger).into(),
-        (Some(Issue::Unknown(Some(s))), _) => row![
-            text("Not in Studio. Did you mean").size(12).style(text::warning),
-            button(text(s.clone()).size(12).font(Font::MONOSPACE))
-                .padding(0)
-                .style(button::text)
-                .on_press(FlagMessage::Rename(name.clone(), s).into()),
-        ]
-        .spacing(4)
-        .align_y(Center)
-        .into(),
-        (Some(Issue::Unknown(None)), _) => text(
-            "Not in Studio: removed, renamed or not out yet, so it does nothing",
-        )
-        .size(12)
-        .style(text::warning)
-        .into(),
-        (None, Ok((scope, kind))) => text(format!("{} {}", scope.label(), kind.label()))
-            .size(12)
-            .style(text::secondary)
+    let subtitle: Element<'_, Message> =
+        match (issue(flag, catalog), fflags::parse_name(&flag.name)) {
+            (Some(Issue::Invalid(p)), _) => text(p).size(12).style(text::danger).into(),
+            (Some(Issue::Unknown(Some(s))), _) => row![
+                text("Not in Studio. Did you mean")
+                    .size(12)
+                    .style(text::warning),
+                button(text(s.clone()).size(12).font(Font::MONOSPACE))
+                    .padding(0)
+                    .style(button::text)
+                    .on_press(FlagMessage::Rename(name.clone(), s).into()),
+            ]
+            .spacing(4)
+            .align_y(Center)
             .into(),
-        (None, Err(_)) => space_text(),
-    };
+            (Some(Issue::Unknown(None)), _) => {
+                text("Not in Studio: removed, renamed or not out yet, so it does nothing")
+                    .size(12)
+                    .style(text::warning)
+                    .into()
+            }
+            (None, Ok((scope, kind))) => text(format!("{} {}", scope.label(), kind.label()))
+                .size(12)
+                .style(text::secondary)
+                .into(),
+            (None, Err(_)) => space_text(),
+        };
     let value: Element<'_, Message> = match kind {
         Some(Kind::Bool) => {
             let n = name.clone();
@@ -1048,7 +1090,11 @@ fn flag_row<'a>(flag: &'a Flag, catalog: Option<&Catalog>) -> Element<'a, Messag
     let title = text(flag.name.clone())
         .size(14)
         .font(Font::MONOSPACE)
-        .style(if flag.enabled { text::default } else { text::secondary });
+        .style(if flag.enabled {
+            text::default
+        } else {
+            text::secondary
+        });
     container(
         row![
             toggler(flag.enabled).on_toggle({
@@ -1086,9 +1132,9 @@ fn note<'a>(
 fn matches(flag: &Flag, search: &str) -> bool {
     let search = search.trim();
     search.is_empty()
-        || search
-            .split_whitespace()
-            .all(|word| contains_ignore_case(&flag.name, word) || contains_ignore_case(&flag.value, word))
+        || search.split_whitespace().all(|word| {
+            contains_ignore_case(&flag.name, word) || contains_ignore_case(&flag.value, word)
+        })
 }
 
 fn contains_ignore_case(haystack: &str, needle: &str) -> bool {
@@ -1137,8 +1183,14 @@ mod tests {
             split_pair(r#""FFlagFoo": "True","#),
             Some(("FFlagFoo".into(), "True".into()))
         );
-        assert_eq!(split_pair("DFIntX = 60"), Some(("DFIntX".into(), "60".into())));
-        assert_eq!(split_pair(r#""FFlagFoo": true"#), Some(("FFlagFoo".into(), "True".into())));
+        assert_eq!(
+            split_pair("DFIntX = 60"),
+            Some(("DFIntX".into(), "60".into()))
+        );
+        assert_eq!(
+            split_pair(r#""FFlagFoo": true"#),
+            Some(("FFlagFoo".into(), "True".into()))
+        );
         assert_eq!(split_pair("FFlagFoo"), None);
         assert_eq!(split_pair("hello: world"), None);
     }

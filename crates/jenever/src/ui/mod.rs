@@ -191,7 +191,10 @@ impl App {
     pub fn new(mode: Mode) -> (Self, Task<Message>) {
         let (config, error) = match Config::load() {
             Ok(c) => (c, None),
-            Err(e) => (Config::default(), Some(format!("{e:#}; using the defaults"))),
+            Err(e) => (
+                Config::default(),
+                Some(format!("{e:#}; using the defaults")),
+            ),
         };
         let (flags, flags_error) = flags::Flags::load();
         let error = error.or(flags_error);
@@ -255,7 +258,11 @@ impl App {
 
     fn check_gin(&mut self) -> Task<Message> {
         Task::perform(
-            async { gin::latest(&gin::client()).await.map_err(|e| format!("{e:#}")) },
+            async {
+                gin::latest(&gin::client())
+                    .await
+                    .map_err(|e| format!("{e:#}"))
+            },
             Message::GinLatest,
         )
     }
@@ -272,12 +279,11 @@ impl App {
         }
         self.error = None;
         self.notice = None;
-        let (task, handle) =
-            Task::run(
-                jobs::run(job.clone(), self.config.clone(), self.system_dark),
-                Message::Job,
-            )
-            .abortable();
+        let (task, handle) = Task::run(
+            jobs::run(job.clone(), self.config.clone(), self.system_dark),
+            Message::Job,
+        )
+        .abortable();
         self.job = Some(RunningJob {
             step: job.title().into(),
             job,
@@ -539,9 +545,8 @@ impl App {
                 self.config.prefix = path;
                 self.drafts.prefix = self.config.prefix.display().to_string();
                 self.save();
-                self.notice = Some(
-                    "Prefix location changed. The old prefix was left where it was.".into(),
-                );
+                self.notice =
+                    Some("Prefix location changed. The old prefix was left where it was.".into());
                 self.refresh()
             }
             Message::ChannelInput(s) => {
@@ -682,12 +687,14 @@ impl App {
                                 }
                                 Job::InstallWebView2 => Some("WebView2 is installed.".into()),
                                 Job::UpdateDxvk => Some("DXVK is up to date.".into()),
-                                Job::ApplyDxvk => Some(if self.config.dxvk {
-                                    "DXVK is on. It takes effect the next time Studio starts."
-                                } else {
-                                    "DXVK is off; Studio will use Wine's wined3d."
-                                }
-                                .into()),
+                                Job::ApplyDxvk => Some(
+                                    if self.config.dxvk {
+                                        "DXVK is on. It takes effect the next time Studio starts."
+                                    } else {
+                                        "DXVK is off; Studio will use Wine's wined3d."
+                                    }
+                                    .into(),
+                                ),
                                 Job::RepairPrefix => Some("The prefix was updated.".into()),
                                 Job::DeletePrefix => Some("The prefix was deleted.".into()),
                                 _ => None,

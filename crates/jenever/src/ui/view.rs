@@ -46,7 +46,11 @@ impl App {
             button(text(label).size(15))
                 .width(Fill)
                 .padding([8, 12])
-                .style(if selected { button::primary } else { button::text })
+                .style(if selected {
+                    button::primary
+                } else {
+                    button::text
+                })
                 .on_press(Message::Navigate(page))
         };
         let state = if self.studio_running {
@@ -58,7 +62,9 @@ impl App {
         };
         column![
             text("Jenever").size(22),
-            text("Roblox Studio on Linux").size(12).style(text::secondary),
+            text("Roblox Studio on Linux")
+                .size(12)
+                .style(text::secondary),
             space().height(16),
             item("Overview", Page::Overview),
             item("Tools", Page::Tools),
@@ -125,7 +131,9 @@ impl App {
                 scrollable(text(error).size(13).style(text::danger)).height(Fill),
                 row![
                     space().width(Fill),
-                    button("Close").style(button::secondary).on_press(Message::Cancel),
+                    button("Close")
+                        .style(button::secondary)
+                        .on_press(Message::Cancel),
                 ],
             ]
             .spacing(12)
@@ -141,7 +149,9 @@ impl App {
                 space().height(Fill),
                 row![
                     space().width(Fill),
-                    button("Cancel").style(button::secondary).on_press(Message::Cancel),
+                    button("Cancel")
+                        .style(button::secondary)
+                        .on_press(Message::Cancel),
                 ],
             ]
             .spacing(10)
@@ -227,9 +237,13 @@ impl App {
             (&self.config.wine, &self.gin_latest)
             && version.as_deref() != Some(latest.name.as_str())
         {
-            wine_row_action = button(text(if version.is_some() { "Update" } else { "Download" }))
-                .style(button::primary)
-                .on_press_maybe((!busy).then(|| Message::Start(Job::InstallGin(latest.clone()))));
+            wine_row_action = button(text(if version.is_some() {
+                "Update"
+            } else {
+                "Download"
+            }))
+            .style(button::primary)
+            .on_press_maybe((!busy).then(|| Message::Start(Job::InstallGin(latest.clone()))));
         }
 
         let studio_action = button("Check for updates")
@@ -247,7 +261,10 @@ impl App {
         };
         let (dxvk_value, dxvk_action): (String, Element<'_, Message>) =
             match (&s.dxvk, self.config.dxvk) {
-                (Some(v), true) => (format!("Version {v}: Direct3D on Vulkan"), badge("On", true)),
+                (Some(v), true) => (
+                    format!("Version {v}: Direct3D on Vulkan"),
+                    badge("On", true),
+                ),
                 (None, true) => (
                     "Direct3D on Vulkan; installed during setup".into(),
                     button("Install")
@@ -289,7 +306,11 @@ impl App {
                         &self.config.prefix.display().to_string(),
                         row![
                             badge(
-                                if s.prefix_ready { "Ready" } else { "Not created" },
+                                if s.prefix_ready {
+                                    "Ready"
+                                } else {
+                                    "Not created"
+                                },
                                 s.prefix_ready
                             ),
                             button("Open")
@@ -415,7 +436,9 @@ impl App {
                     "Stop it, then update it to the current Wine (wineboot --update)",
                     button("Repair")
                         .style(button::secondary)
-                        .on_press_maybe((!busy && ready).then_some(Message::Start(Job::RepairPrefix)))
+                        .on_press_maybe(
+                            (!busy && ready).then_some(Message::Start(Job::RepairPrefix)),
+                        )
                         .into(),
                 ),
             ],
@@ -444,7 +467,11 @@ impl App {
                     text("Adding…").size(13).style(text::secondary).into()
                 } else {
                     let add = button(if c.added { "Add again" } else { "Add" })
-                        .style(if c.added { button::secondary } else { button::primary })
+                        .style(if c.added {
+                            button::secondary
+                        } else {
+                            button::primary
+                        })
                         .on_press_maybe(c.available.then_some(Message::McpAdd(c.client)));
                     let mut controls = row![].spacing(8).align_y(Center);
                     if c.added {
@@ -512,10 +539,16 @@ impl App {
                          assistants.",
                         button("Roblox docs")
                             .style(button::secondary)
-                            .on_press(Message::OpenUrl("https://create.roblox.com/docs/studio/mcp"))
+                            .on_press(Message::OpenUrl(
+                                "https://create.roblox.com/docs/studio/mcp"
+                            ))
                             .into(),
                     ),
-                    item("StudioMCP.exe", "The server, which ships with Studio", server),
+                    item(
+                        "StudioMCP.exe",
+                        "The server, which ships with Studio",
+                        server
+                    ),
                 ],
             ),
             group("Add to an assistant", client_rows),
@@ -559,45 +592,50 @@ impl App {
                 let installed = &self.status.gin_installed;
                 wine_rows.push(item(
                     "Installed version",
-                    if installed.is_empty() { "None yet" } else { "Downloaded Gin builds" },
+                    if installed.is_empty() {
+                        "None yet"
+                    } else {
+                        "Downloaded Gin builds"
+                    },
                     pick_list(installed.as_slice(), version.clone(), Message::GinVersion)
                         .placeholder("None")
                         .into(),
                 ));
-                let (latest_text, latest_action): (String, Element<'_, Message>) =
-                    match &self.gin_latest {
-                        None => ("Checking GitHub…".into(), space().into()),
-                        Some(Err(e)) => (
-                            e.clone(),
-                            button("Retry")
-                                .style(button::secondary)
-                                .on_press(Message::CheckGin)
-                                .into(),
-                        ),
-                        Some(Ok(None)) => (
-                            "No Gin build has been published yet".into(),
-                            button("Check again")
-                                .style(button::secondary)
-                                .on_press(Message::CheckGin)
-                                .into(),
-                        ),
-                        Some(Ok(Some(r))) => {
-                            let have = installed.contains(&r.name);
-                            (
-                                format!("{} · {} · {}", r.tag, mb(r.size), r.name),
-                                if have {
-                                    badge("Downloaded", true)
-                                } else {
-                                    button("Download")
-                                        .style(button::primary)
-                                        .on_press_maybe(
-                                            (!busy).then(|| Message::Start(Job::InstallGin(r.clone()))),
-                                        )
-                                        .into()
-                                },
-                            )
-                        }
-                    };
+                let (latest_text, latest_action): (String, Element<'_, Message>) = match &self
+                    .gin_latest
+                {
+                    None => ("Checking GitHub…".into(), space().into()),
+                    Some(Err(e)) => (
+                        e.clone(),
+                        button("Retry")
+                            .style(button::secondary)
+                            .on_press(Message::CheckGin)
+                            .into(),
+                    ),
+                    Some(Ok(None)) => (
+                        "No Gin build has been published yet".into(),
+                        button("Check again")
+                            .style(button::secondary)
+                            .on_press(Message::CheckGin)
+                            .into(),
+                    ),
+                    Some(Ok(Some(r))) => {
+                        let have = installed.contains(&r.name);
+                        (
+                            format!("{} · {} · {}", r.tag, mb(r.size), r.name),
+                            if have {
+                                badge("Downloaded", true)
+                            } else {
+                                button("Download")
+                                    .style(button::primary)
+                                    .on_press_maybe(
+                                        (!busy).then(|| Message::Start(Job::InstallGin(r.clone()))),
+                                    )
+                                    .into()
+                            },
+                        )
+                    }
+                };
                 wine_rows.push(item("Newest release", &latest_text, latest_action));
             }
             WineChoice::Custom { .. } => {
@@ -680,8 +718,10 @@ impl App {
                  more power; applies the next time Studio starts",
                 gpu.name
             ),
-            None => "No dedicated GPU was found beside another GPU, so there is nothing to switch to"
-                .into(),
+            None => {
+                "No dedicated GPU was found beside another GPU, so there is nothing to switch to"
+                    .into()
+            }
         };
 
         let wayland_note = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
@@ -704,7 +744,9 @@ impl App {
         } else {
             button("Delete…")
                 .style(button::danger)
-                .on_press_maybe((!busy && self.status.prefix_ready).then_some(Message::AskDelete(true)))
+                .on_press_maybe(
+                    (!busy && self.status.prefix_ready).then_some(Message::AskDelete(true)),
+                )
                 .into()
         };
 
