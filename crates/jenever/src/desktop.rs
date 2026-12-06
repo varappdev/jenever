@@ -4,9 +4,8 @@
 
 use std::path::PathBuf;
 
-use anyhow::{Context, Result, bail};
-
 use crate::config::{Dirs, write_atomic};
+use crate::error::{Error, IoContext, Result};
 
 pub const STUDIO_ENTRY: &str = "jenever-studio.desktop";
 pub const APP_ENTRY: &str = "jenever.desktop";
@@ -37,7 +36,7 @@ fn exec_quote(path: &std::path::Path) -> String {
 /// Writes both menu entries and makes Jenever the default handler for
 /// Studio's links.
 pub async fn register() -> Result<()> {
-    let exe = std::env::current_exe().context("finding Jenever's own path")?;
+    let exe = std::env::current_exe().map_err(Error::CurrentExe)?;
     let exe = exec_quote(&exe);
     let dir = applications();
 
@@ -71,9 +70,12 @@ pub async fn register() -> Result<()> {
         .args(SCHEMES)
         .status()
         .await
-        .context("running xdg-mime (is xdg-utils installed?)")?;
+        .map_err(Error::XdgMime)?;
     if !status.success() {
-        bail!("xdg-mime default failed ({status})");
+        return Err(Error::Failed {
+            command: "xdg-mime default",
+            status,
+        });
     }
     // Optional: only some desktops need the cache.
     let _ = tokio::process::Command::new("update-desktop-database")
@@ -87,8 +89,9 @@ pub async fn register() -> Result<()> {
 pub async fn unregister() -> Result<()> {
     let dir = applications();
     for entry in [STUDIO_ENTRY, APP_ENTRY] {
-        match tokio::fs::remove_file(dir.join(entry)).await {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+        let path = dir.join(entry);
+        match tokio::fs::remove_file(&path).await {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e).at(path),
             _ => {}
         }
     }

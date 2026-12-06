@@ -14,6 +14,7 @@ mod catalog;
 mod config;
 mod desktop;
 mod dxvk;
+mod error;
 mod fflags;
 mod gin;
 mod gpu;
@@ -32,6 +33,7 @@ use futures::StreamExt;
 use tracing_subscriber::EnvFilter;
 
 use config::{Config, WineChoice};
+use error::{Error, Result};
 use jobs::{Event, Job};
 use ui::{App, Mode};
 
@@ -90,7 +92,8 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     tracing_subscriber::fmt()
         .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("warn,jenever=info")),
+            EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| EnvFilter::new("warn,jenever=info")),
         )
         .with_writer(std::io::stderr)
         .init();
@@ -115,7 +118,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn gui(mode: Mode) -> anyhow::Result<()> {
+fn gui(mode: Mode) -> Result<()> {
     let size = match mode {
         Mode::Manager => iced::Size::new(1000.0, 720.0),
         Mode::Launch(_) => iced::Size::new(440.0, 200.0),
@@ -129,14 +132,15 @@ fn gui(mode: Mode) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn runtime() -> anyhow::Result<tokio::runtime::Runtime> {
-    Ok(tokio::runtime::Builder::new_current_thread()
+fn runtime() -> Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_current_thread()
         .enable_all()
-        .build()?)
+        .build()
+        .map_err(Error::Runtime)
 }
 
 /// Runs a job, reporting its steps on stderr.
-fn headless(job: Job) -> anyhow::Result<()> {
+fn headless(job: Job) -> Result<()> {
     let mut config = Config::load()?;
     let tty = std::io::stderr().is_terminal();
     runtime()?.block_on(async {
@@ -166,7 +170,7 @@ fn headless(job: Job) -> anyhow::Result<()> {
                     if tty {
                         eprint!("\r\x1b[K");
                     }
-                    return result.map_err(anyhow::Error::msg);
+                    return result.map_err(Error::Job);
                 }
                 Event::StudioStarted | Event::StudioExited(_) => {}
             }
@@ -175,12 +179,15 @@ fn headless(job: Job) -> anyhow::Result<()> {
     })
 }
 
-fn run_mcp(action: Option<McpCommand>, verbose: bool) -> anyhow::Result<()> {
+fn run_mcp(action: Option<McpCommand>, verbose: bool) -> Result<()> {
     match action {
         None => match mcp::serve(&Config::load()?, verbose)? {},
         Some(McpCommand::Add { client }) => {
             runtime()?.block_on(client.add())?;
-            eprintln!("Added {} to {client}. Restart {client} to use it.", mcp::SERVER_NAME);
+            eprintln!(
+                "Added {} to {client}. Restart {client} to use it.",
+                mcp::SERVER_NAME
+            );
             Ok(())
         }
         Some(McpCommand::Config) => {

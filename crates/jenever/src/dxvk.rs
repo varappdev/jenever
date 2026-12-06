@@ -9,7 +9,6 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
 use futures::StreamExt;
 use jenever_wine::registry::{RegFile, Value};
 use jenever_wine::{Arch, Prefix};
@@ -17,6 +16,7 @@ use serde::Deserialize;
 use tokio::io::AsyncWriteExt;
 
 use crate::config::Dirs;
+use crate::error::{Error, HttpContext, IoContext, Result};
 
 pub const REPO: &str = "doitsujin/dxvk";
 
@@ -60,15 +60,19 @@ pub async fn latest(client: &reqwest::Client) -> Result<Release> {
         .send()
         .await
         .and_then(|r| r.error_for_status())
-        .with_context(|| format!("asking GitHub for the newest DXVK ({url})"))?
+        .for_url(&url)?
         .json()
         .await
-        .context("reading GitHub's answer about DXVK")?;
-    release_from(release).context("the newest DXVK release has no dxvk-*.tar.gz")
+        .for_url(&url)?;
+    release_from(release).ok_or(Error::NoDxvkTarball)
 }
 
 fn release_from(r: GhRelease) -> Option<Release> {
-    let version = r.tag_name.strip_prefix('v').unwrap_or(&r.tag_name).to_owned();
+    let version = r
+        .tag_name
+        .strip_prefix('v')
+        .unwrap_or(&r.tag_name)
+        .to_owned();
     let want = format!("dxvk-{version}.tar.gz");
     let asset = r.assets.into_iter().find(|a| a.name == want)?;
     Some(Release {
@@ -111,7 +115,7 @@ pub async fn download(
     progress: impl Fn(u64, u64),
 ) -> Result<()> {
     if release.version.contains(['/', '\\']) || release.version.starts_with('.') {
-        bail!("refusing an unsafe DXVK version {:?}", release.version);
+        return Err(Error::UnsafeName(release.version.clone()));
     }
     if path(&release.version).join("x64/dxgi.dll").is_file() {
         return Ok(());
@@ -122,27 +126,25 @@ pub async fn download(
         .send()
         .await
         .and_then(|r| r.error_for_status())
-        .with_context(|| format!("downloading {}", release.url))?;
+        .for_url(&release.url)?;
     let total = response.content_length().unwrap_or(release.size);
     let cache = Dirs::get().cache.clone();
-    tokio::fs::create_dir_all(&cache).await?;
+    tokio::fs::create_dir_all(&cache).await.at(&cache)?;
     let archive = cache.join(format!("dxvk-{}.tar.gz", release.version));
     let part = archive.with_extension("gz.part");
-    let mut file = tokio::fs::File::create(&part)
-        .await
-        .with_context(|| format!("creating {}", part.display()))?;
+    let mut file = tokio::fs::File::create(&part).await.at(&part)?;
     let mut done = 0u64;
     let mut body = response.bytes_stream();
     progress(0, total);
     while let Some(chunk) = body.next().await {
-        let chunk = chunk.with_context(|| format!("downloading {}", release.url))?;
-        file.write_all(&chunk).await?;
+        let chunk = chunk.for_url(&release.url)?;
+        file.write_all(&chunk).await.at(&part)?;
         done += chunk.len() as u64;
         progress(done, total);
     }
-    file.flush().await?;
+    file.flush().await.at(&part)?;
     drop(file);
-    tokio::fs::rename(&part, &archive).await?;
+    tokio::fs::rename(&part, &archive).await.at(&archive)?;
 
     let version = release.version.clone();
     tokio::task::spawn_blocking(move || {
@@ -158,17 +160,19 @@ pub async fn download(
 fn unpack(archive: &Path, root: &Path, version: &str) -> Result<()> {
     let staging = root.join(format!(".unpack-{version}"));
     let _ = std::fs::remove_dir_all(&staging);
-    std::fs::create_dir_all(staging.join("x64"))?;
-    std::fs::create_dir_all(staging.join("x32"))?;
+    for arch in ["x64", "x32"] {
+        std::fs::create_dir_all(staging.join(arch)).at(staging.join(arch))?;
+    }
 
-    let file = std::fs::File::open(archive)?;
+    let unpack_error = |source| Error::Unpack {
+        archive: archive.to_owned(),
+        source,
+    };
+    let file = std::fs::File::open(archive).at(archive)?;
     let mut tar = tar::Archive::new(flate2::read::GzDecoder::new(std::io::BufReader::new(file)));
-    for entry in tar
-        .entries()
-        .with_context(|| format!("reading {}", archive.display()))?
-    {
-        let mut entry = entry?;
-        let path = entry.path()?.into_owned();
+    for entry in tar.entries().map_err(unpack_error)? {
+        let mut entry = entry.map_err(unpack_error)?;
+        let path = entry.path().map_err(unpack_error)?.into_owned();
         // `dxvk-<version>/x64/d3d11.dll`: take the last two parts only.
         let mut parts = path.iter().rev();
         let (Some(name), Some(arch)) = (parts.next(), parts.next()) else {
@@ -179,16 +183,21 @@ fn unpack(archive: &Path, root: &Path, version: &str) -> Result<()> {
             continue;
         };
         if (arch == "x64" || arch == "x32") && DLLS.contains(&stem) {
-            entry.unpack(staging.join(arch).join(name))?;
+            entry
+                .unpack(staging.join(arch).join(name))
+                .map_err(unpack_error)?;
         }
     }
     if !staging.join("x64/dxgi.dll").is_file() {
         let _ = std::fs::remove_dir_all(&staging);
-        bail!("{} has no x64/dxgi.dll", archive.display());
+        return Err(Error::IncompleteArchive {
+            archive: archive.to_owned(),
+            file: "x64/dxgi.dll",
+        });
     }
     let dest = root.join(version);
     let _ = std::fs::remove_dir_all(&dest);
-    std::fs::rename(&staging, &dest)?;
+    std::fs::rename(&staging, &dest).at(&dest)?;
     Ok(())
 }
 
@@ -216,7 +225,7 @@ fn targets(prefix: &Prefix) -> Vec<(&'static str, PathBuf)> {
 /// Copies a downloaded version into the prefix and makes Wine load it.
 pub async fn install(prefix: &Prefix, version: &str) -> Result<()> {
     if !prefix.is_initialised() {
-        bail!("set the prefix up before installing DXVK");
+        return Err(Error::PrefixNotSetUp);
     }
     let source = path(version);
     let mut reg = RegFile::new();
@@ -235,7 +244,11 @@ pub async fn install(prefix: &Prefix, version: &str) -> Result<()> {
             let _ = tokio::fs::remove_file(&to).await;
             tokio::fs::copy(&from, &to)
                 .await
-                .with_context(|| format!("copying {} to {}", from.display(), to.display()))?;
+                .map_err(|source| Error::Copy {
+                    from: from.clone(),
+                    to: to.clone(),
+                    source,
+                })?;
             copied = true;
         }
         if copied {
@@ -245,8 +258,14 @@ pub async fn install(prefix: &Prefix, version: &str) -> Result<()> {
     prefix
         .import_registry(&reg)
         .await
-        .context("setting DXVK's DLL overrides")?;
-    tokio::fs::write(prefix.root().join(MARKER), format!("{version}\n")).await?;
+        .map_err(|source| Error::Registry {
+            what: "DXVK's DLL overrides",
+            source,
+        })?;
+    let marker = prefix.root().join(MARKER);
+    tokio::fs::write(&marker, format!("{version}\n"))
+        .await
+        .at(marker)?;
     Ok(())
 }
 
@@ -266,10 +285,14 @@ pub async fn uninstall(prefix: &Prefix) -> Result<()> {
         prefix
             .import_registry(&reg)
             .await
-            .context("removing DXVK's DLL overrides")?;
+            .map_err(|source| Error::Registry {
+                what: "Wine's own Direct3D DLL overrides",
+                source,
+            })?;
     }
-    match tokio::fs::remove_file(prefix.root().join(MARKER)).await {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+    let marker = prefix.root().join(MARKER);
+    match tokio::fs::remove_file(&marker).await {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e).at(marker),
         _ => Ok(()),
     }
 }

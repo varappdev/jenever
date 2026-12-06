@@ -10,11 +10,11 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::config::{Dirs, write_atomic};
+use crate::error::{Error, IoContext, Result};
 
 /// What a flag holds, from the part of its name after the scope.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -177,14 +177,15 @@ impl FlagSet {
         match std::fs::read_to_string(&path) {
             Ok(text) => serde_json::from_str(&text)
                 .map(Some)
-                .with_context(|| format!("reading {}", path.display())),
+                .map_err(|source| Error::InvalidFlagsFile { path, source }),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+            Err(e) => Err(e).at(path),
         }
     }
 
     pub fn save(&self) -> Result<()> {
-        let mut text = serde_json::to_string_pretty(self)?;
+        let mut text =
+            serde_json::to_string_pretty(self).expect("a list of flags always serialises");
         text.push('\n');
         write_atomic(&Self::path(), text.as_bytes())
     }
@@ -267,9 +268,9 @@ pub fn studio_file(deployment_dir: &Path) -> PathBuf {
 /// not text is refused, as Studio would ignore it.
 pub fn parse_json(text: &str) -> Result<Vec<Flag>> {
     let text = text.trim_start_matches('\u{feff}');
-    let value: Value = serde_json::from_str(text).context("this is not valid JSON")?;
+    let value: Value = serde_json::from_str(text).map_err(Error::NotJson)?;
     let Value::Object(map) = value else {
-        bail!("expected a JSON object of flag names and values, like {{\"FFlagName\": \"True\"}}");
+        return Err(Error::FlagsNotObject);
     };
     map.into_iter()
         .map(|(name, value)| {
@@ -278,7 +279,12 @@ pub fn parse_json(text: &str) -> Result<Vec<Flag>> {
                 Value::Bool(true) => "True".into(),
                 Value::Bool(false) => "False".into(),
                 Value::Number(n) => n.to_string(),
-                other => bail!("{name}'s value must be text, a number or true/false, not {other}"),
+                other => {
+                    return Err(Error::BadFlagValue {
+                        name,
+                        value: other.to_string(),
+                    });
+                }
             };
             Ok(Flag::new(name.trim(), value))
         })
@@ -300,8 +306,7 @@ pub fn read_studio(deployment_dir: &Path) -> Option<Vec<Flag>> {
 /// Gives a Studio version folder Jenever's flags, when Jenever has a list.
 pub fn sync(deployment_dir: &Path) -> Result<()> {
     if let Some(set) = FlagSet::load()? {
-        set.write_to(deployment_dir)
-            .context("writing Studio's fast flags")?;
+        set.write_to(deployment_dir)?;
     }
     Ok(())
 }
@@ -387,9 +392,8 @@ impl Preset {
         self.choices.iter().position(|choice| {
             choice.flags.len() == on.len()
                 && choice.flags.iter().all(|(name, value)| {
-                    on.iter().any(|f| {
-                        f.name == *name && f.value.trim().eq_ignore_ascii_case(value)
-                    })
+                    on.iter()
+                        .any(|f| f.name == *name && f.value.trim().eq_ignore_ascii_case(value))
                 })
         })
     }
@@ -412,7 +416,10 @@ mod tests {
     #[test]
     fn names() {
         assert_eq!(parse_name("FFlagFoo"), Ok((Scope::Fast, Kind::Bool)));
-        assert_eq!(parse_name("DFIntTaskSchedulerTargetFps"), Ok((Scope::Dynamic, Kind::Int)));
+        assert_eq!(
+            parse_name("DFIntTaskSchedulerTargetFps"),
+            Ok((Scope::Dynamic, Kind::Int))
+        );
         assert_eq!(parse_name("SFFlagX"), Ok((Scope::Synchronised, Kind::Bool)));
         assert_eq!(parse_name("FStringA_b"), Ok((Scope::Fast, Kind::String)));
         assert_eq!(parse_name("DFLogNetwork"), Ok((Scope::Dynamic, Kind::Log)));
@@ -435,8 +442,9 @@ mod tests {
 
     #[test]
     fn json_round_trip() {
-        let flags = parse_json(r#"{"FFlagA": true, "DFIntB": 60, "FStringC": "x", "FFlagD": "False"}"#)
-            .unwrap();
+        let flags =
+            parse_json(r#"{"FFlagA": true, "DFIntB": 60, "FStringC": "x", "FFlagD": "False"}"#)
+                .unwrap();
         let values: Vec<_> = flags.iter().map(|f| f.value.as_str()).collect();
         assert_eq!(values, ["True", "60", "x", "False"]);
         let mut set = FlagSet { flags };
@@ -461,7 +469,10 @@ mod tests {
 
     #[test]
     fn presets() {
-        let fps = PRESETS.iter().find(|p| p.title == "Frame rate limit").unwrap();
+        let fps = PRESETS
+            .iter()
+            .find(|p| p.title == "Frame rate limit")
+            .unwrap();
         let mut set = FlagSet::default();
         assert_eq!(fps.current(&set), Some(0));
         fps.apply(&mut set, 2);

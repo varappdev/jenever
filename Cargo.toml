@@ -33,7 +33,6 @@ xz2 = "0.1.7"
 zip = { version = "9.6.0", default-features = false, features = ["deflate"] }
 
 # Errors and logging
-anyhow = "1.0.104"
 thiserror = "2.0.21"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }

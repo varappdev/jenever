@@ -6,7 +6,6 @@ license.workspace = true
 description = "Roblox Studio launcher for Linux"
 
 [dependencies]
-anyhow.workspace = true
 clap.workspace = true
 flate2.workspace = true
 futures.workspace = true
@@ -20,6 +19,7 @@ serde.workspace = true
 serde_json = { workspace = true, features = ["preserve_order"] }
 sha2.workspace = true
 tar.workspace = true
+thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "process", "rt", "macros", "io-util", "time"] }
 toml.workspace = true
 tracing.workspace = true

@@ -5,12 +5,12 @@ use std::ffi::OsString;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use anyhow::{Context, Result};
 use futures::channel::mpsc;
 use futures::{Stream, StreamExt};
 use jenever_bootstrapper::Progress;
 
 use crate::config::{Config, WineChoice};
+use crate::error::{Error, Result};
 use crate::{desktop, dxvk, fflags, gin, launcher};
 
 #[derive(Debug, Clone)]
@@ -98,7 +98,10 @@ impl Reporter {
             Progress::ResolvingVersion => this.progress(None, "Looking for the newest version"),
             Progress::Resolved(v) => this.progress(
                 None,
-                format!("Version {} ({})", v.version.version, v.version.client_version_upload),
+                format!(
+                    "Version {} ({})",
+                    v.version.version, v.version.client_version_upload
+                ),
             ),
             Progress::UpToDate => this.progress(Some(1.0), "Already up to date"),
             Progress::FetchingManifest => this.progress(None, "Reading the package list"),
@@ -117,7 +120,10 @@ impl Reporter {
                 total,
             } => {
                 tracing::debug!("unpacked {package}");
-                this.progress(None, format!("Downloaded and unpacked {done} of {total} packages"))
+                this.progress(
+                    None,
+                    format!("Downloaded and unpacked {done} of {total} packages"),
+                )
             }
             Progress::Registering => this.progress(None, "Registering Studio in the prefix"),
             Progress::RemovingOldVersions => this.progress(None, "Removing older versions"),
@@ -154,7 +160,10 @@ pub fn run(job: Job, config: Config, dark: Option<bool>) -> impl Stream<Item = E
     };
     // Every event goes through the channel so they keep their order; the
     // work itself yields nothing.
-    futures::stream::select(rx, futures::stream::once(work).filter_map(|()| async { None }))
+    futures::stream::select(
+        rx,
+        futures::stream::once(work).filter_map(|()| async { None }),
+    )
 }
 
 async fn execute(
@@ -164,9 +173,7 @@ async fn execute(
     r: &Reporter,
 ) -> Result<Option<tokio::process::Child>> {
     match job {
-        Job::Prepare { launch, register } => {
-            prepare(&mut config, launch, register, dark, r).await
-        }
+        Job::Prepare { launch, register } => prepare(&mut config, launch, register, dark, r).await,
         Job::UpdateStudio => {
             let prefix = launcher::prefix(&config)?;
             r.step("Updating Roblox Studio");
@@ -182,8 +189,8 @@ async fn execute(
         }
         Job::InstallWebView2 => {
             let prefix = launcher::prefix(&config)?;
-            let dir = launcher::current_deployment(&config, &prefix)
-                .context("install Roblox Studio first; WebView2 comes with it")?;
+            let dir =
+                launcher::current_deployment(&config, &prefix).ok_or(Error::WebView2NeedsStudio)?;
             r.step("Installing WebView2");
             r.progress(None, "Running Microsoft's setup; this takes a minute");
             launcher::install_webview2(&prefix, &dir).await?;
@@ -309,10 +316,9 @@ async fn prepare(
 ) -> Result<Option<tokio::process::Child>> {
     if let WineChoice::Gin { version: None } = config.wine {
         r.step("Finding the newest Gin build");
-        let release = gin::latest(&gin::client()).await?.context(
-            "Gin has no published build yet. Choose another Wine in Settings, \
-             or point Jenever at a Gin build tree",
-        )?;
+        let release = gin::latest(&gin::client())
+            .await?
+            .ok_or(Error::NoGinRelease)?;
         let name = install_gin(&release, r).await?;
         config.wine = WineChoice::Gin {
             version: Some(name),

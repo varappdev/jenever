@@ -7,13 +7,13 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, anyhow, bail};
 use futures::StreamExt;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 
 use crate::config::Dirs;
+use crate::error::{Error, HttpContext, IoContext, Result};
 
 pub const REPO: &str = "varappdev/gin";
 
@@ -63,10 +63,10 @@ pub async fn latest(client: &reqwest::Client) -> Result<Option<Release>> {
         .send()
         .await
         .and_then(|r| r.error_for_status())
-        .with_context(|| format!("asking GitHub for Gin releases ({url})"))?
+        .for_url(&url)?
         .json()
         .await
-        .context("reading GitHub's list of Gin releases")?;
+        .for_url(&url)?;
     Ok(releases
         .into_iter()
         .filter(|r| !r.draft && !r.prerelease)
@@ -127,7 +127,7 @@ pub async fn install(
         return Ok(release.name.clone());
     }
     if release.name.contains(['/', '\\']) || release.name.starts_with('.') {
-        bail!("refusing an unsafe release name {:?}", release.name);
+        return Err(Error::UnsafeName(release.name.clone()));
     }
 
     let expected = match &release.sha256_url {
@@ -137,13 +137,14 @@ pub async fn install(
                 .send()
                 .await
                 .and_then(|r| r.error_for_status())
-                .with_context(|| format!("downloading {url}"))?
+                .for_url(url)?
                 .text()
-                .await?;
+                .await
+                .for_url(url)?;
             Some(
                 text.split_whitespace()
                     .next()
-                    .ok_or_else(|| anyhow!("empty checksum file {url}"))?
+                    .ok_or_else(|| Error::EmptyChecksum(url.clone()))?
                     .to_ascii_lowercase(),
             )
         }
@@ -154,7 +155,7 @@ pub async fn install(
     };
 
     let cache = Dirs::get().cache.clone();
-    tokio::fs::create_dir_all(&cache).await?;
+    tokio::fs::create_dir_all(&cache).await.at(&cache)?;
     let archive = cache.join(format!("{}.tar.xz", release.name));
     let part = archive.with_extension("xz.part");
 
@@ -163,23 +164,21 @@ pub async fn install(
         .send()
         .await
         .and_then(|r| r.error_for_status())
-        .with_context(|| format!("downloading {}", release.url))?;
+        .for_url(&release.url)?;
     let total = response.content_length().unwrap_or(release.size);
-    let mut file = tokio::fs::File::create(&part)
-        .await
-        .with_context(|| format!("creating {}", part.display()))?;
+    let mut file = tokio::fs::File::create(&part).await.at(&part)?;
     let mut hasher = Sha256::new();
     let mut done = 0u64;
     let mut body = response.bytes_stream();
     progress(0, total);
     while let Some(chunk) = body.next().await {
-        let chunk = chunk.with_context(|| format!("downloading {}", release.url))?;
+        let chunk = chunk.for_url(&release.url)?;
         hasher.update(&chunk);
-        file.write_all(&chunk).await?;
+        file.write_all(&chunk).await.at(&part)?;
         done += chunk.len() as u64;
         progress(done, total);
     }
-    file.flush().await?;
+    file.flush().await.at(&part)?;
     drop(file);
 
     let actual = hex(&hasher.finalize());
@@ -187,9 +186,13 @@ pub async fn install(
         && expected != actual
     {
         let _ = tokio::fs::remove_file(&part).await;
-        bail!("checksum mismatch for {}: expected {expected}, got {actual}", release.name);
+        return Err(Error::ChecksumMismatch {
+            name: release.name.clone(),
+            expected,
+            actual,
+        });
     }
-    tokio::fs::rename(&part, &archive).await?;
+    tokio::fs::rename(&part, &archive).await.at(&archive)?;
 
     let name = release.name.clone();
     tokio::task::spawn_blocking(move || unpack(&archive, &runtimes, &name)).await??;
@@ -201,26 +204,34 @@ pub async fn install(
 fn unpack(archive: &Path, runtimes: &Path, name: &str) -> Result<()> {
     let staging = runtimes.join(format!(".unpack-{name}"));
     let _ = std::fs::remove_dir_all(&staging);
-    std::fs::create_dir_all(&staging)?;
-    let file = std::fs::File::open(archive)?;
+    std::fs::create_dir_all(&staging).at(&staging)?;
+    let file = std::fs::File::open(archive).at(archive)?;
     let mut tar = tar::Archive::new(xz2::read::XzDecoder::new(std::io::BufReader::new(file)));
     tar.set_preserve_permissions(true);
-    tar.unpack(&staging)
-        .with_context(|| format!("unpacking {}", archive.display()))?;
+    tar.unpack(&staging).map_err(|source| Error::Unpack {
+        archive: archive.to_owned(),
+        source,
+    })?;
 
     // The tarball holds a single folder; take it whatever it is called.
-    let mut top = std::fs::read_dir(&staging)?.flatten().map(|e| e.path());
+    let mut top = std::fs::read_dir(&staging)
+        .at(&staging)?
+        .flatten()
+        .map(|e| e.path());
     let root = match (top.next(), top.next()) {
         (Some(only), None) if only.is_dir() => only,
         _ => staging.clone(),
     };
     if !root.join("bin/wine").is_file() {
         let _ = std::fs::remove_dir_all(&staging);
-        bail!("{} has no bin/wine", archive.display());
+        return Err(Error::IncompleteArchive {
+            archive: archive.to_owned(),
+            file: "bin/wine",
+        });
     }
     let dest = runtimes.join(name);
     let _ = std::fs::remove_dir_all(&dest);
-    std::fs::rename(&root, &dest)?;
+    std::fs::rename(&root, &dest).at(&dest)?;
     let _ = std::fs::remove_dir_all(&staging);
     let _ = std::fs::remove_file(archive);
     Ok(())

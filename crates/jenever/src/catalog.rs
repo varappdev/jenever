@@ -10,9 +10,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use anyhow::{Context, Result, bail};
-
 use crate::config::{Dirs, write_atomic};
+use crate::error::{Error, HttpContext, Result};
 
 const BASE: &str = "https://raw.githubusercontent.com/MaximumADHD/Roblox-Client-Tracker/roblox";
 /// The tracker's page, for people who want to look a flag up.
@@ -48,7 +47,9 @@ pub enum Lookup {
     Known,
     /// Not in Studio. `suggestion` is a flag with the same name but a
     /// different prefix or capitalisation.
-    Unknown { suggestion: Option<String> },
+    Unknown {
+        suggestion: Option<String>,
+    },
 }
 
 impl Catalog {
@@ -164,22 +165,26 @@ pub fn cached() -> Option<Catalog> {
 /// Downloads the newest list and keeps it for next time.
 pub async fn fetch(client: &reqwest::Client) -> Result<Catalog> {
     let get = |file: &'static str| async move {
+        let url = format!("{BASE}/{file}");
         client
-            .get(format!("{BASE}/{file}"))
+            .get(&url)
             .send()
             .await
             .and_then(|r| r.error_for_status())
-            .with_context(|| format!("downloading {file} from the Roblox Client Tracker"))?
+            .for_url(&url)?
             .text()
             .await
-            .with_context(|| format!("downloading {file} from the Roblox Client Tracker"))
+            .for_url(url)
     };
     let (list, version) = futures::join!(get("FVariables.txt"), get("version-guid.txt"));
     let list = list?;
-    let version = version.ok().map(|v| v.trim().to_owned()).filter(|v| v.starts_with("version-"));
+    let version = version
+        .ok()
+        .map(|v| v.trim().to_owned())
+        .filter(|v| v.starts_with("version-"));
     let mut catalog = Catalog::parse(&list, version.clone());
     if catalog.len() < 1000 {
-        bail!("the Roblox Client Tracker's flag list looks broken ({} flags)", catalog.len());
+        return Err(Error::BrokenCatalog(catalog.len()));
     }
     let dir = cache_dir();
     write_atomic(&dir.join("FVariables.txt"), list.as_bytes())?;
@@ -253,15 +258,24 @@ mod tests {
                 suggestion: Some("FFlagDebugGraphicsPreferVulkan".into())
             }
         );
-        assert_eq!(c.lookup("FFlagDisablePostFx"), Lookup::Unknown { suggestion: None });
+        assert_eq!(
+            c.lookup("FFlagDisablePostFx"),
+            Lookup::Unknown { suggestion: None }
+        );
     }
 
     #[test]
     fn suggests() {
         let c = Catalog::parse(LIST, None);
         assert_eq!(c.suggest("vulkan", 5), ["FFlagDebugGraphicsPreferVulkan"]);
-        assert_eq!(c.suggest("taskscheduler", 5), ["DFIntTaskSchedulerTargetFps"]);
-        assert_eq!(c.suggest("prefer vulkan", 5), ["FFlagDebugGraphicsPreferVulkan"]);
+        assert_eq!(
+            c.suggest("taskscheduler", 5),
+            ["DFIntTaskSchedulerTargetFps"]
+        );
+        assert_eq!(
+            c.suggest("prefer vulkan", 5),
+            ["FFlagDebugGraphicsPreferVulkan"]
+        );
         assert!(c.suggest("vu", 5).is_empty());
     }
 

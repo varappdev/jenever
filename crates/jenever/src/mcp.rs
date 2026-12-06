@@ -15,10 +15,10 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
-use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Map, Value, json};
 
 use crate::config::{Config, write_atomic};
+use crate::error::{Error, IoContext, Result};
 use crate::launcher;
 
 /// The server's name in clients' settings; the one Roblox's own docs use.
@@ -31,16 +31,17 @@ pub const STUDIO_MCP_EXE: &str = "StudioMCP.exe";
 pub fn studio_mcp_exe(config: &Config) -> Result<PathBuf> {
     let prefix = launcher::prefix(config)?;
     if !prefix.is_initialised() {
-        bail!("the prefix is not set up yet; run `jenever setup` or open Jenever");
+        return Err(Error::McpNeedsPrefix);
     }
-    let dir = launcher::current_deployment(config, &prefix)
-        .ok_or_else(|| anyhow!("Roblox Studio is not installed; run `jenever setup`"))?;
+    let dir = launcher::current_deployment(config, &prefix).ok_or(Error::McpNeedsStudio)?;
     let exe = dir.join(STUDIO_MCP_EXE);
     if !exe.is_file() {
-        bail!(
-            "this Studio version ({}) has no {STUDIO_MCP_EXE}; run `jenever update`",
-            dir.file_name().unwrap_or_default().to_string_lossy()
-        );
+        return Err(Error::NoStudioMcp(
+            dir.file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
+        ));
     }
     Ok(exe)
 }
@@ -57,8 +58,11 @@ pub fn serve(config: &Config, verbose: bool) -> Result<std::convert::Infallible>
     if verbose {
         cmd.arg("--verbose");
     }
-    let err = cmd.exec();
-    Err(err).with_context(|| format!("starting {}", prefix.runtime().wine().display()))
+    let source = cmd.exec();
+    Err(Error::Spawn {
+        program: prefix.runtime().wine().to_owned(),
+        source,
+    })
 }
 
 /// The command a client should run: this executable with `mcp`.
@@ -170,10 +174,7 @@ impl Client {
 
     /// Where the server goes, in words, for the UI.
     pub fn description(self) -> String {
-        let file = self
-            .settings_file()
-            .map(|p| tilde(&p))
-            .unwrap_or_default();
+        let file = self.settings_file().map(|p| tilde(&p)).unwrap_or_default();
         match self.method() {
             Method::Cli(bin) => match self {
                 Client::VsCode => format!("Added with `{bin} --add-mcp` to your user profile"),
@@ -254,12 +255,16 @@ impl Client {
         let (exe, args) = command();
         match self.method() {
             Method::Cli(bin) => {
-                let path = find_in_path(bin).ok_or_else(|| anyhow!("`{bin}` is not on PATH"))?;
+                let path = find_in_path(bin).ok_or(Error::NotOnPath(bin))?;
                 match self {
                     Client::VsCode => {
                         let mut entry = self.json_entry();
                         entry["name"] = SERVER_NAME.into();
-                        cli(&path, [OsString::from("--add-mcp"), entry.to_string().into()]).await
+                        cli(
+                            &path,
+                            [OsString::from("--add-mcp"), entry.to_string().into()],
+                        )
+                        .await
                     }
                     Client::ClaudeCode | Client::Codex => {
                         let scope: &[&str] = if self == Client::ClaudeCode {
@@ -302,29 +307,28 @@ impl std::fmt::Display for Client {
 /// Sets `<key>.Roblox_Studio` in a JSON settings file, keeping everything
 /// else (and its order). Refuses files it cannot parse, such as ones with
 /// comments, rather than rewriting them.
-fn add_to_json(file: &Path, key: &str, entry: Value) -> Result<()> {
+fn add_to_json(file: &Path, key: &'static str, entry: Value) -> Result<()> {
     let mut root = match std::fs::read_to_string(file) {
         Ok(text) if text.trim().is_empty() => Value::Object(Map::new()),
-        Ok(text) => serde_json::from_str(&text).with_context(|| {
-            format!(
-                "{} is not plain JSON (it may have comments); add the server by hand",
-                file.display()
-            )
+        Ok(text) => serde_json::from_str(&text).map_err(|source| Error::ClientSettingsNotJson {
+            path: file.to_owned(),
+            source,
         })?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Value::Object(Map::new()),
-        Err(e) => return Err(e).with_context(|| format!("reading {}", file.display())),
+        Err(e) => return Err(e).at(file),
     };
     let Value::Object(top) = &mut root else {
-        bail!("{} does not hold a JSON object", file.display());
+        return Err(Error::ClientSettingsNotObject(file.to_owned()));
     };
-    let servers = top
-        .entry(key)
-        .or_insert_with(|| Value::Object(Map::new()));
+    let servers = top.entry(key).or_insert_with(|| Value::Object(Map::new()));
     let Value::Object(servers) = servers else {
-        bail!("`{key}` in {} is not an object", file.display());
+        return Err(Error::ClientServersNotObject {
+            key,
+            path: file.to_owned(),
+        });
     };
     servers.insert(SERVER_NAME.into(), entry);
-    let mut text = serde_json::to_string_pretty(&root)?;
+    let mut text = serde_json::to_string_pretty(&root).expect("a JSON value always serialises");
     text.push('\n');
     write_atomic(file, text.as_bytes())
 }
@@ -341,7 +345,10 @@ where
         .stdin(Stdio::null())
         .output()
         .await
-        .with_context(|| format!("running {}", program.display()))?;
+        .map_err(|source| Error::Spawn {
+            program: program.to_owned(),
+            source,
+        })?;
     if out.status.success() {
         return Ok(());
     }
@@ -351,16 +358,16 @@ where
     } else {
         msg
     };
-    bail!(
-        "`{} {}` failed ({}): {}",
-        program.file_name().unwrap_or_default().to_string_lossy(),
-        args.iter()
-            .map(|a| a.to_string_lossy())
-            .collect::<Vec<_>>()
-            .join(" "),
-        out.status,
-        msg.trim()
-    )
+    let command = std::iter::once(program.file_name().unwrap_or_default())
+        .chain(args.iter().map(OsString::as_os_str))
+        .map(|a| a.to_string_lossy())
+        .collect::<Vec<_>>()
+        .join(" ");
+    Err(Error::ClientCli {
+        command,
+        status: out.status,
+        output: msg.trim().to_owned(),
+    })
 }
 
 fn find_in_path(bin: &str) -> Option<PathBuf> {

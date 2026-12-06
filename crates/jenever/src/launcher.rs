@@ -5,20 +5,24 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
-use anyhow::{Context, Result, anyhow, bail};
 use jenever_bootstrapper::{Bootstrapper, Deployment, Progress};
 use jenever_wine::registry::{RegFile, Value};
 use jenever_wine::{CreateOptions, Prefix, WineRuntime};
 
 use crate::config::{Config, Dirs, WineChoice};
+use crate::error::{Error, IoContext, Result};
 use crate::{gin, gpu, scale};
 
 /// The Wine build the settings point at.
 pub fn runtime(config: &Config) -> Result<WineRuntime> {
     Ok(match &config.wine {
-        WineChoice::Gin { version: Some(v) } => WineRuntime::from_path(gin::path(v))
-            .with_context(|| format!("Gin build {v} is missing; download it again"))?,
-        WineChoice::Gin { version: None } => bail!("no Gin build has been downloaded yet"),
+        WineChoice::Gin { version: Some(v) } => {
+            WineRuntime::from_path(gin::path(v)).map_err(|source| Error::GinMissing {
+                version: v.clone(),
+                source,
+            })?
+        }
+        WineChoice::Gin { version: None } => return Err(Error::NoGin),
         WineChoice::Custom { path } => WineRuntime::from_path(path)?,
         WineChoice::System => WineRuntime::system()?,
     })
@@ -56,7 +60,7 @@ pub async fn configure_prefix(config: &Config, prefix: &Prefix) -> Result<()> {
     prefix
         .create(&CreateOptions::default())
         .await
-        .context("creating the Wine prefix")?;
+        .map_err(Error::CreatePrefix)?;
 
     let mut reg = RegFile::new();
     reg.key(r"HKEY_CURRENT_USER\Software\Wine\Drivers");
@@ -73,7 +77,10 @@ pub async fn configure_prefix(config: &Config, prefix: &Prefix) -> Result<()> {
     prefix
         .import_registry(&reg)
         .await
-        .context("saving the prefix's display settings")?;
+        .map_err(|source| Error::Registry {
+            what: "the display settings",
+            source,
+        })?;
     restart_for_display_settings(prefix, was_running).await
 }
 
@@ -89,16 +96,16 @@ pub async fn configure_prefix(config: &Config, prefix: &Prefix) -> Result<()> {
 /// not killed; the settings apply once it ends.
 async fn restart_for_display_settings(prefix: &Prefix, was_running: bool) -> Result<()> {
     if was_running {
-        tracing::warn!("the prefix is in use; display settings apply once everything in it is closed");
+        tracing::warn!(
+            "the prefix is in use; display settings apply once everything in it is closed"
+        );
         return Ok(());
     }
-    prefix
-        .kill()
-        .await
-        .context("restarting the prefix for its display settings")
+    prefix.kill().await.map_err(Error::RestartPrefix)
 }
 
-const PERSONALIZE: &str = r"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+const PERSONALIZE: &str =
+    r"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 const THEME_VALUES: [&str; 2] = ["AppsUseLightTheme", "SystemUsesLightTheme"];
 
 /// Sets the prefix's app and system theme to dark or light, as winecfg's
@@ -124,7 +131,10 @@ pub async fn apply_theme(prefix: &Prefix, dark: bool) -> Result<()> {
     prefix
         .import_registry(&reg)
         .await
-        .context("setting the prefix's theme")
+        .map_err(|source| Error::Registry {
+            what: "the theme",
+            source,
+        })
 }
 
 pub fn dpi(scale: f32) -> u32 {
@@ -158,7 +168,11 @@ pub async fn apply_dpi(config: &Config, prefix: &Prefix) -> Result<()> {
     let snapshot = prefix.clone();
     let current = tokio::task::spawn_blocking(move || {
         let snap = snapshot.snapshot().ok()?;
-        Some(snap.registry().key(DESKTOP).and_then(|k| k.dword("LogPixels")))
+        Some(
+            snap.registry()
+                .key(DESKTOP)
+                .and_then(|k| k.dword("LogPixels")),
+        )
     })
     .await?;
     if current == Some(wanted) {
@@ -174,7 +188,10 @@ pub async fn apply_dpi(config: &Config, prefix: &Prefix) -> Result<()> {
     prefix
         .import_registry(&reg)
         .await
-        .context("setting the prefix's DPI")?;
+        .map_err(|source| Error::Registry {
+            what: "the DPI",
+            source,
+        })?;
     restart_for_display_settings(prefix, was_running).await
 }
 
@@ -222,20 +239,26 @@ pub fn webview2_installed(prefix: &Prefix) -> bool {
 pub async fn install_webview2(prefix: &Prefix, deployment_dir: &Path) -> Result<()> {
     let setup = deployment_dir.join(jenever_bootstrapper::WEBVIEW2_SETUP);
     if !setup.is_file() {
-        bail!("this Studio build does not include the WebView2 setup");
+        return Err(Error::NoWebView2Setup);
     }
-    let log = log_file("webview2")?;
+    let (stdout, stderr) = log_output("webview2")?;
     let status = prefix
         .launch(&setup)
         .args(["/silent", "/install"])
         .stdin(Stdio::null())
-        .stdout(log.try_clone()?)
-        .stderr(log)
+        .stdout(stdout)
+        .stderr(stderr)
         .status()
         .await
-        .context("starting the WebView2 setup")?;
+        .map_err(|source| Error::Spawn {
+            program: setup.clone(),
+            source,
+        })?;
     if !status.success() && !webview2_installed(prefix) {
-        bail!("the WebView2 setup failed ({status})");
+        return Err(Error::Failed {
+            command: "the WebView2 setup",
+            status,
+        });
     }
     Ok(())
 }
@@ -258,14 +281,17 @@ pub fn launch_studio(
             cmd.arg(arg);
         }
     }
-    let log = log_file("studio")?;
+    let (stdout, stderr) = log_output("studio")?;
     tracing::info!("starting Studio; log: {}", Dirs::get().logs().display());
     cmd.stdin(Stdio::null())
-        .stdout(log.try_clone()?)
-        .stderr(log)
+        .stdout(stdout)
+        .stderr(stderr)
         .kill_on_drop(false)
         .spawn()
-        .with_context(|| format!("starting {}", exe.display()))
+        .map_err(|source| Error::Spawn {
+            program: exe,
+            source,
+        })
 }
 
 /// Wine's own programs, as Bottles offers them.
@@ -336,7 +362,7 @@ impl Tool {
 /// Starts a Wine tool without waiting for it.
 pub fn run_tool(prefix: &Prefix, tool: Tool) -> Result<()> {
     if !prefix.is_initialised() {
-        bail!("set the prefix up first");
+        return Err(Error::PrefixNotSetUp);
     }
     let mut cmd = prefix.command();
     cmd.args(tool.args());
@@ -347,7 +373,7 @@ pub fn run_tool(prefix: &Prefix, tool: Tool) -> Result<()> {
 /// would (`start /unix`), without waiting for it.
 pub fn run_file(prefix: &Prefix, file: &Path) -> Result<()> {
     if !prefix.is_initialised() {
-        bail!("set the prefix up first");
+        return Err(Error::PrefixNotSetUp);
     }
     let is_exe = file
         .extension()
@@ -363,13 +389,16 @@ pub fn run_file(prefix: &Prefix, file: &Path) -> Result<()> {
 }
 
 fn spawn_detached(mut cmd: tokio::process::Command, log: &str) -> Result<()> {
-    let log = log_file(log)?;
+    let (stdout, stderr) = log_output(log)?;
     let mut child = cmd
         .stdin(Stdio::null())
-        .stdout(log.try_clone()?)
-        .stderr(log)
+        .stdout(stdout)
+        .stderr(stderr)
         .spawn()
-        .context("starting Wine")?;
+        .map_err(|source| Error::Spawn {
+            program: cmd.as_std().get_program().into(),
+            source,
+        })?;
     // Reap it when it exits so it does not linger as a zombie.
     tokio::spawn(async move {
         let _ = child.wait().await;
@@ -377,18 +406,19 @@ fn spawn_detached(mut cmd: tokio::process::Command, log: &str) -> Result<()> {
     Ok(())
 }
 
-/// Opens (appending) `<state>/logs/<name>.log`. Wine's output goes to a
-/// file and never to a pipe: background Wine processes inherit the pipe
-/// and reading it would wait for them too.
-pub fn log_file(name: &str) -> Result<std::fs::File> {
+/// Opens (appending) `<state>/logs/<name>.log`, for a program's stdout and
+/// stderr. Wine's output goes to a file and never to a pipe: background
+/// Wine processes inherit the pipe and reading it would wait for them too.
+fn log_output(name: &str) -> Result<(std::fs::File, std::fs::File)> {
     let dir = Dirs::get().logs();
-    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    std::fs::create_dir_all(&dir).at(&dir)?;
     let path = dir.join(format!("{name}.log"));
-    std::fs::OpenOptions::new()
+    let file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(&path)
-        .with_context(|| format!("opening {}", path.display()))
+        .at(&path)?;
+    Ok((file.try_clone().at(&path)?, file))
 }
 
 /// Deletes the prefix, Studio and everything installed in it.
@@ -399,10 +429,7 @@ pub async fn delete_prefix(config: &Config) -> Result<()> {
     }
     match prefix(config) {
         Ok(prefix) if prefix.is_initialised() => Ok(prefix.delete().await?),
-        Ok(_) => Err(anyhow!(
-            "{} is not a Wine prefix; not deleting it",
-            root.display()
-        )),
-        Err(e) => Err(e.context("Wine is needed to stop the prefix before deleting it")),
+        Ok(_) => Err(Error::NotAPrefix(root.clone())),
+        Err(e) => Err(Error::DeleteNeedsWine(Box::new(e))),
     }
 }

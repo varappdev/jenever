@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use crate::error::{Error, IoContext, Result};
 use serde::{Deserialize, Serialize};
 
 /// Which Wine runs the prefix.
@@ -72,9 +72,11 @@ impl Config {
     pub fn load() -> Result<Self> {
         let path = Dirs::get().config_file();
         match std::fs::read_to_string(&path) {
-            Ok(text) => toml::from_str(&text).with_context(|| format!("reading {}", path.display())),
+            Ok(text) => {
+                toml::from_str(&text).map_err(|source| Error::InvalidConfig { path, source })
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
-            Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+            Err(e) => Err(e).at(path),
         }
     }
 
@@ -89,11 +91,11 @@ impl Config {
 /// half written.
 pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+        std::fs::create_dir_all(dir).at(dir)?;
     }
     let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, bytes).with_context(|| format!("writing {}", tmp.display()))?;
-    std::fs::rename(&tmp, path).with_context(|| format!("writing {}", path.display()))
+    std::fs::write(&tmp, bytes).at(&tmp)?;
+    std::fs::rename(&tmp, path).at(path)
 }
 
 /// XDG base directories for Jenever.
@@ -115,7 +117,9 @@ impl Dirs {
     pub fn get() -> &'static Dirs {
         static DIRS: std::sync::OnceLock<Dirs> = std::sync::OnceLock::new();
         DIRS.get_or_init(|| {
-            let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/".into());
+            let home = std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| "/".into());
             let xdg = |var: &str, fallback: &str| {
                 std::env::var_os(var)
                     .map(PathBuf::from)
