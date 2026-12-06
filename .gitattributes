@@ -1,0 +1,8 @@
+# Git LFS. Macros can only be defined here, in the top-level .gitattributes.
+[attr]lfs filter=lfs diff=lfs merge=lfs -text
+
+# Fonts
+*.ttf lfs
+*.otf lfs
+*.woff lfs
+*.woff2 lfs

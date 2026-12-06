@@ -8,8 +8,9 @@ use std::sync::Arc;
 use iced::widget::{
     Column, button, column, container, pick_list, row, text, text_editor, text_input, toggler,
 };
-use iced::{Border, Center, Element, Fill, Font, Task, Theme};
+use iced::{Center, Element, Fill, Font, Task, Theme};
 
+use super::style::{self, EXTRABOLD};
 use super::view::{badge, card, group, item};
 use super::{App, Message};
 use crate::catalog::{self, Catalog, Lookup};
@@ -572,14 +573,14 @@ impl App {
                  does nothing."
             )
             .size(14)
-            .style(text::secondary),
+            .style(style::muted),
         ]
         .spacing(20);
 
         if self.studio_running {
             page = page.push(note(
                 "Studio is running: changes apply the next time it starts.",
-                container::warning,
+                style::warning_banner,
             ));
         }
         if let Some(n) = f.found_in_studio {
@@ -588,7 +589,7 @@ impl App {
                     "Studio's folder already had {n} flags; they are shown here. Jenever \
                      takes care of them from your first change."
                 ),
-                container::secondary,
+                style::notice,
             ));
         }
 
@@ -597,14 +598,14 @@ impl App {
         page = page.push(group("Add a flag", vec![self.add_form()]));
 
         let undo = button("Undo")
-            .style(button::secondary)
+            .style(style::secondary)
             .on_press_maybe((!f.undo.is_empty()).then_some(FlagMessage::Undo.into()));
         let header = row![
             column![
-                text("Flags").size(14).style(text::secondary),
+                text("Flags").size(17).font(EXTRABOLD),
                 text(format!("{total} in the list, {on} on"))
                     .size(12)
-                    .style(text::secondary),
+                    .style(style::muted),
             ]
             .width(Fill),
             undo,
@@ -613,7 +614,7 @@ impl App {
             } else {
                 "Edit as JSON"
             })
-            .style(button::secondary)
+            .style(style::secondary)
             .on_press(FlagMessage::EditJson(f.json.is_none()).into()),
         ]
         .spacing(8)
@@ -637,7 +638,7 @@ impl App {
                     }
                 ))
                 .size(12)
-                .style(text::secondary),
+                .style(style::muted),
             )
             .into()
     }
@@ -659,7 +660,7 @@ impl App {
             &f.catalog_error,
             f.catalog_loading,
         ) {
-            (None, _, true) => ("Getting Studio's list of flags…".into(), text::secondary),
+            (None, _, true) => ("Getting Studio's list of flags…".into(), style::muted),
             (None, Some(e), false) => (
                 format!(
                     "Studio's list of flags could not be downloaded, so unknown flags are not marked: {e}"
@@ -668,7 +669,7 @@ impl App {
             ),
             (None, None, false) => (
                 "Studio's list of flags has not been downloaded yet.".into(),
-                text::secondary,
+                style::muted,
             ),
             (Some(c), error, loading) => {
                 let build = match (&c.version, &self.status.studio) {
@@ -693,7 +694,7 @@ impl App {
                     if error.is_some() {
                         text::warning
                     } else {
-                        text::secondary
+                        style::muted
                     },
                 )
             }
@@ -704,7 +705,7 @@ impl App {
                 self.config.channel
             ))
             .size(12)
-            .style(text::secondary)
+            .style(style::muted)
         });
         let mut col = column![text(line).size(13).style(style)].spacing(2);
         if let Some(channel) = channel {
@@ -716,16 +717,16 @@ impl App {
                     .spacing(2)
                     .width(Fill),
                 button("Tracker")
-                    .style(button::text)
+                    .style(style::text)
                     .on_press(Message::OpenUrl(catalog::TRACKER_URL)),
-                button("Refresh").style(button::secondary).on_press_maybe(
+                button("Refresh").style(style::secondary).on_press_maybe(
                     (!f.catalog_loading).then_some(FlagMessage::RefreshCatalog.into())
                 ),
             ]
             .spacing(8)
             .align_y(Center),
         )
-        .padding([12, 16])
+        .padding([14, 16])
         .width(Fill)
         .style(card)
         .into()
@@ -749,6 +750,7 @@ impl App {
                         FlagMessage::Preset(c.preset, c.choice).into()
                     })
                     .placeholder("Custom")
+                    .style(style::pick)
                     .width(150)
                     .into(),
                 )
@@ -766,9 +768,11 @@ impl App {
                 |v| FlagMessage::NewValue(v.to_owned()).into(),
             )
             .placeholder("Value")
+            .style(style::pick)
             .width(170)
             .into(),
             _ => text_input("Value", &f.new_value)
+                .style(style::input)
                 .on_input(|v| FlagMessage::NewValue(v).into())
                 .on_submit(FlagMessage::Add.into())
                 .font(Font::MONOSPACE)
@@ -783,7 +787,7 @@ impl App {
                  \"Name\": \"value\" here too.",
             )
             .size(13)
-            .style(text::secondary)
+            .style(style::muted)
             .into(),
             (None, Ok((scope, kind)), name) => {
                 let what = format!("A {} {} flag", scope.label(), kind.label());
@@ -807,10 +811,10 @@ impl App {
                         .size(13)
                         .style(text::success)
                         .into(),
-                    None => text(what).size(13).style(text::secondary).into(),
+                    None => text(what).size(13).style(style::muted).into(),
                 }
             }
-            (None, Err(e), _) => text(e).size(13).style(text::secondary).into(),
+            (None, Err(e), _) => text(e).size(13).style(style::muted).into(),
         };
         let existing = f.set.get(f.new_name.trim()).is_some();
         let mut suggestions = iced::widget::Row::new().spacing(6);
@@ -818,7 +822,7 @@ impl App {
             suggestions = suggestions.push(
                 button(text(name.clone()).size(12).font(Font::MONOSPACE))
                     .padding([4, 8])
-                    .style(button::secondary)
+                    .style(style::secondary)
                     .on_press(FlagMessage::Suggestion(name.clone()).into()),
             );
         }
@@ -838,13 +842,14 @@ impl App {
             column![
                 row![
                     text_input("FFlagName", &f.new_name)
+                        .style(style::input)
                         .on_input(|v| FlagMessage::NewName(v).into())
                         .on_submit(FlagMessage::Add.into())
                         .font(Font::MONOSPACE)
                         .width(Fill),
                     value,
                     button(if existing { "Update" } else { "Add" })
-                        .style(button::primary)
+                        .style(style::secondary)
                         .on_press(FlagMessage::Add.into()),
                 ]
                 .spacing(8)
@@ -854,7 +859,7 @@ impl App {
             ]
             .spacing(8),
         )
-        .padding([12, 16])
+        .padding([14, 0])
         .into()
     }
 
@@ -862,18 +867,20 @@ impl App {
         let f = &self.flags;
         let toolbar = row![
             text_input("Search flags", &f.search)
+                .style(style::input)
                 .on_input(|s| FlagMessage::Search(s).into())
                 .width(Fill),
             pick_list(Filter::ALL, Some(f.filter), |x| FlagMessage::Filter(x)
-                .into()),
+                .into())
+            .style(style::pick),
             button("All on")
-                .style(button::secondary)
+                .style(style::secondary)
                 .on_press(FlagMessage::SetAll(true).into()),
             button("All off")
-                .style(button::secondary)
+                .style(style::secondary)
                 .on_press(FlagMessage::SetAll(false).into()),
             button("Sort A–Z")
-                .style(button::secondary)
+                .style(style::secondary)
                 .on_press(FlagMessage::Sort.into()),
         ]
         .spacing(8)
@@ -907,7 +914,7 @@ impl App {
                 "No flag matches."
             };
             rows.push(
-                container(text(empty).size(14).style(text::secondary))
+                container(text(empty).size(14).style(style::muted))
                     .padding([16, 16])
                     .into(),
             );
@@ -933,7 +940,7 @@ impl App {
                  them with what is here; flags that are off stay in the list unless named."
             )
             .size(13)
-            .style(text::secondary),
+            .style(style::muted),
             text_editor(content)
                 .on_action(|a| FlagMessage::JsonAction(a).into())
                 .font(Font::MONOSPACE)
@@ -948,10 +955,10 @@ impl App {
             row![
                 iced::widget::space().width(Fill),
                 button("Cancel")
-                    .style(button::secondary)
+                    .style(style::secondary)
                     .on_press(FlagMessage::EditJson(false).into()),
                 button("Apply")
-                    .style(button::primary)
+                    .style(style::secondary)
                     .on_press(FlagMessage::ApplyJson.into()),
             ]
             .spacing(8),
@@ -965,17 +972,17 @@ impl App {
         let clear: Element<'_, Message> = if f.confirm_clear {
             row![
                 button("Cancel")
-                    .style(button::secondary)
+                    .style(style::secondary)
                     .on_press(FlagMessage::AskClear(false).into()),
                 button("Remove all")
-                    .style(button::danger)
+                    .style(style::danger)
                     .on_press(FlagMessage::Clear.into()),
             ]
             .spacing(8)
             .into()
         } else {
             button("Remove all…")
-                .style(button::danger)
+                .style(style::danger)
                 .on_press_maybe(any.then_some(FlagMessage::AskClear(true).into()))
                 .into()
         };
@@ -991,10 +998,10 @@ impl App {
                  ones already here take the new values",
                 row![
                     button("From a file…")
-                        .style(button::secondary)
+                        .style(style::secondary)
                         .on_press(FlagMessage::Import.into()),
                     button("Paste")
-                        .style(button::secondary)
+                        .style(style::secondary)
                         .on_press(FlagMessage::Paste.into()),
                 ]
                 .spacing(8)
@@ -1005,10 +1012,10 @@ impl App {
                 "The flags that are on, as Studio's JSON",
                 row![
                     button("To a file…")
-                        .style(button::secondary)
+                        .style(style::secondary)
                         .on_press_maybe(any.then_some(FlagMessage::Export.into())),
                     button("Copy")
-                        .style(button::secondary)
+                        .style(style::secondary)
                         .on_press_maybe(any.then_some(FlagMessage::CopyJson.into())),
                 ]
                 .spacing(8)
@@ -1018,7 +1025,7 @@ impl App {
                 "Studio's ClientSettings folder",
                 "Where the installed Studio reads its flags",
                 button("Open")
-                    .style(button::secondary)
+                    .style(style::secondary)
                     .on_press_maybe(studio_folder)
                     .into(),
             ),
@@ -1040,7 +1047,7 @@ fn flag_row<'a>(flag: &'a Flag, catalog: Option<&Catalog>) -> Element<'a, Messag
                     .style(text::warning),
                 button(text(s.clone()).size(12).font(Font::MONOSPACE))
                     .padding(0)
-                    .style(button::text)
+                    .style(style::text)
                     .on_press(FlagMessage::Rename(name.clone(), s).into()),
             ]
             .spacing(4)
@@ -1054,7 +1061,7 @@ fn flag_row<'a>(flag: &'a Flag, catalog: Option<&Catalog>) -> Element<'a, Messag
             }
             (None, Ok((scope, kind))) => text(format!("{} {}", scope.label(), kind.label()))
                 .size(12)
-                .style(text::secondary)
+                .style(style::muted)
                 .into(),
             (None, Err(_)) => space_text(),
         };
@@ -1067,6 +1074,7 @@ fn flag_row<'a>(flag: &'a Flag, catalog: Option<&Catalog>) -> Element<'a, Messag
                 move |v| FlagMessage::Value(n.clone(), v.to_owned()).into(),
             )
             .placeholder(flag.value.clone())
+            .style(style::pick)
             .width(170)
             .into()
         }
@@ -1078,9 +1086,9 @@ fn flag_row<'a>(flag: &'a Flag, catalog: Option<&Catalog>) -> Element<'a, Messag
                 .font(Font::MONOSPACE)
                 .width(170)
                 .style(move |theme: &Theme, status| {
-                    let mut style = text_input::default(theme, status);
+                    let mut style = style::input(theme, status);
                     if bad {
-                        style.border.color = theme.extended_palette().danger.base.color;
+                        style.border.color = style::colors(theme).red;
                     }
                     style
                 })
@@ -1093,7 +1101,7 @@ fn flag_row<'a>(flag: &'a Flag, catalog: Option<&Catalog>) -> Element<'a, Messag
         .style(if flag.enabled {
             text::default
         } else {
-            text::secondary
+            style::muted
         });
     container(
         row![
@@ -1104,7 +1112,7 @@ fn flag_row<'a>(flag: &'a Flag, catalog: Option<&Catalog>) -> Element<'a, Messag
             column![title, subtitle].spacing(2).width(Fill),
             value,
             button(text("Remove").size(13))
-                .style(button::text)
+                .style(style::text)
                 .on_press(FlagMessage::Remove(name).into()),
         ]
         .spacing(12)
@@ -1125,7 +1133,7 @@ fn note<'a>(
     container(text(message).size(14))
         .padding([10, 16])
         .width(Fill)
-        .style(move |theme| style(theme).border(Border::default().rounded(10)))
+        .style(style)
         .into()
 }
 

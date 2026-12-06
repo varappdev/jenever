@@ -143,7 +143,18 @@ fn gui(mode: Mode) -> Result<()> {
     iced::application(move || App::new(mode.clone()), App::update, App::view)
         .title(App::title)
         .subscription(App::subscription)
-        .theme(|_: &App| None::<iced::Theme>)
+        .settings(iced::Settings {
+            // Controls read below the 15 px row titles they sit beside.
+            default_text_size: 14.into(),
+            default_font: ui::FONT,
+            ..Default::default()
+        })
+        // The booklet in the desktop's scheme; dark until it is known.
+        .theme(|app: &App| ui::theme(app.system_dark != Some(false)))
+        .font(include_bytes!("../assets/fonts/Archivo-Regular.ttf").as_slice())
+        .font(include_bytes!("../assets/fonts/Archivo-SemiBold.ttf").as_slice())
+        .font(include_bytes!("../assets/fonts/Archivo-ExtraBold.ttf").as_slice())
+        .font(include_bytes!("../assets/fonts/Archivo-Black.ttf").as_slice())
         .window_size(size)
         .run()?;
     Ok(())

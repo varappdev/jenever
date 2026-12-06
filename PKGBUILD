@@ -9,7 +9,7 @@ pkgrel=1
 pkgdesc='Roblox Studio launcher for Linux'
 arch=('x86_64' 'aarch64')
 url='https://github.com/varappdev/jenever'
-license=('MIT OR Apache-2.0')
+license=('MIT OR Apache-2.0' 'OFL-1.1')
 depends=(
   'gcc-libs'
   'glibc'
@@ -19,7 +19,7 @@ depends=(
   'xdg-utils'
   'xz'
 )
-makedepends=('cargo' 'git')
+makedepends=('cargo' 'git' 'git-lfs')
 optdepends=(
   'xorg-xrdb: pick up the X11 DPI when the Wayland scale is unavailable'
   'desktop-file-utils: refresh the menu cache after registering entries'
@@ -43,6 +43,9 @@ pkgver() {
 
 prepare() {
   cd "$startdir"
+  # The fonts are in Git LFS; without this a clone has pointer files and
+  # include_bytes! would embed those instead.
+  git lfs pull
   export RUSTUP_TOOLCHAIN=stable
   cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
 }
@@ -67,5 +70,7 @@ package() {
   install -Dm755 "$srcdir/target/release/jenever" "$pkgdir/usr/bin/jenever"
   install -Dm644 LICENSES/MIT "$pkgdir/usr/share/licenses/$pkgname/MIT"
   install -Dm644 LICENSES/Apache-2.0 "$pkgdir/usr/share/licenses/$pkgname/Apache-2.0"
+  # Archivo is embedded in the binary.
+  install -Dm644 crates/jenever/assets/fonts/OFL.txt "$pkgdir/usr/share/licenses/$pkgname/OFL-Archivo.txt"
   install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
 }

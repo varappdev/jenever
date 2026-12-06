@@ -6,7 +6,10 @@
 //!   while Studio starts, which closes once Studio is running.
 
 mod flags;
+mod style;
 mod view;
+
+pub use style::{ARCHIVO as FONT, theme};
 
 use std::ffi::OsString;
 use std::path::PathBuf;

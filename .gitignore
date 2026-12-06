@@ -260,3 +260,10 @@ nohup.out
 /src/
 /pkg/
 /*.pkg.tar*
+
+###-------------###
+###  Impeccable ###
+###-------------###
+
+# Per-machine settings
+.impeccable/config.local.json
