@@ -995,10 +995,19 @@ impl App {
                     "Adds Roblox Studio to the app menu and opens \
                      roblox-studio: links with Jenever",
                     if self.status.handler {
-                        button("Remove")
-                            .style(style::secondary)
-                            .on_press_maybe((!busy).then_some(Message::Start(Job::UnregisterHandler)))
-                            .into()
+                        // Re-registering rewrites the entry, takes Studio's
+                        // icon again and makes Jenever the link handler
+                        // again, in case something else took it over.
+                        row![
+                            button("Re-register")
+                                .style(style::secondary)
+                                .on_press_maybe((!busy).then_some(Message::Start(Job::RegisterHandler))),
+                            button("Remove")
+                                .style(style::secondary)
+                                .on_press_maybe((!busy).then_some(Message::Start(Job::UnregisterHandler))),
+                        ]
+                        .spacing(8)
+                        .into()
                     } else {
                         button("Add")
                             .style(style::secondary)

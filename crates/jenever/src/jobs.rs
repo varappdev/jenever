@@ -54,7 +54,7 @@ impl Job {
             Job::ConfigurePrefix => "Applying display settings",
             Job::RepairPrefix => "Repairing the prefix",
             Job::DeletePrefix => "Deleting the prefix",
-            Job::RegisterHandler => "Adding desktop entries",
+            Job::RegisterHandler => "Registering desktop entries",
             Job::UnregisterHandler => "Removing desktop entries",
             Job::StopPrefix => "Stopping Wine",
         }
