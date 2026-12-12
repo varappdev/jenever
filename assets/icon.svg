@@ -1,0 +1,382 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "https://www.w3.org/Graphics/SVG/1.1/DTD/svg11-flat.dtd">
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Jenever</title>
+  <desc>A tilted stoneware jenever jug pouring a clear drop on a rounded dark navy tile.</desc>
+  <defs>
+    <!-- Clip path for the main bottle body + neck -->
+    <clipPath id="bottle-body-clip">
+      <path d="
+        M 455 232
+        L 454 294
+        C 453 310, 434 323, 412 336
+        C 389 352, 381 376, 381 412
+        L 381 798
+        C 381 829, 422 856.5, 503.5 856.5
+        C 585 856.5, 626 829, 626 798
+        L 626 412
+        C 626 376, 618 352, 595 336
+        C 573 323, 556 310, 555 294
+        L 556 232
+        Z
+      "/>
+    </clipPath>
+
+    <!-- Clip path for the collar band -->
+    <clipPath id="collar-clip">
+      <path d="
+        M 445 197
+        L 445 224
+        C 445 236, 473 243, 507.5 243
+        C 542 243, 570 236, 570 224
+        L 570 197
+        Z
+      "/>
+    </clipPath>
+
+    <!-- Clip path for the handle (outer contour minus inner ear cutout) -->
+    <clipPath id="handle-clip">
+      <path clip-rule="evenodd" d="
+        M 552 242
+        C 562 252, 576 254, 592 251
+        C 620 245, 655 264, 655 306
+        C 655 340, 631 362, 623 394
+        L 612 394
+        L 550 320
+        Z
+        M 565 305
+        C 565 289, 581 283, 600 284
+        C 616 285, 626 294, 625 310
+        C 624 328, 612 344, 601 344
+        C 591 344, 565 322, 565 305
+        Z
+      "/>
+    </clipPath>
+
+    <!-- Clip path for the liquid droplet -->
+    <clipPath id="droplet-clip">
+      <path d="
+        M 294 293.5
+        C 276 293, 260 298, 249 307
+        C 234 319, 220 344, 208 374
+        C 200 394, 197 412, 203 426
+        C 209 440, 220 448, 235 448
+        C 250 448, 262 440, 268 426
+        C 274 412, 270 392, 262 370
+        C 256 353, 251 341, 253 330
+        C 255 320, 274 313, 294 293.5
+        Z
+      "/>
+    </clipPath>
+
+    <!-- Droplet translucent glass gradients -->
+    <radialGradient id="drop-body-grad" cx="46%" cy="66%" r="48%" fx="44%" fy="68%">
+      <stop offset="0%" stop-color="#4b647d" stop-opacity="0.60"/>
+      <stop offset="50%" stop-color="#587791" stop-opacity="0.66"/>
+      <stop offset="76%" stop-color="#80a9c3" stop-opacity="0.76"/>
+      <stop offset="92%" stop-color="#afd4e7" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#c4e0f0" stop-opacity="0.92"/>
+    </radialGradient>
+
+    <!-- Mask to keep the bright radial Fresnel rim focused on the hanging drop, not inside the spout mouth -->
+    <linearGradient id="drop-mouth-fade" x1="80%" y1="5%" x2="35%" y2="38%">
+      <stop offset="0%" stop-color="#000000" stop-opacity="0"/>
+      <stop offset="35%" stop-color="#666666" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#ffffff" stop-opacity="1"/>
+    </linearGradient>
+    <mask id="drop-body-mask">
+      <rect x="180" y="280" width="130" height="185" fill="url(#drop-mouth-fade)"/>
+    </mask>
+
+    <linearGradient id="drop-bottom-glow" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#9ecae0" stop-opacity="0"/>
+      <stop offset="56%" stop-color="#a8d2e8" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#cce7f5" stop-opacity="0.82"/>
+    </linearGradient>
+
+    <linearGradient id="drop-spec-left" x1="25%" y1="0%" x2="75%" y2="100%">
+      <stop offset="0%" stop-color="#edf6fb" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#cfe4f1" stop-opacity="0.82"/>
+    </linearGradient>
+
+    <linearGradient id="drop-spec-br" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#d4eaf6" stop-opacity="0.80"/>
+      <stop offset="100%" stop-color="#eef7fc" stop-opacity="0.88"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded dark navy app icon tile (64px margin, 896x896 tile on 1024x1024 grid) -->
+  <rect x="64" y="64" width="896" height="896" rx="192" ry="192" fill="#161b2e"/>
+
+  <!-- Centered and scaled jug + drop inside the tile -->
+  <g transform="translate(512 512) scale(1.2) translate(-504.5 -519.5)">
+
+  <!-- Tilted Jenever Stoneware Jug (upright geometry rotated -45 deg) -->
+  <g transform="rotate(-45 500 500)">
+
+    <!-- 1. Handle (joined to right side of neck & shoulder) -->
+    <g id="handle">
+      <!-- Handle base fill -->
+      <path fill-rule="evenodd" fill="#bc6c37" d="
+        M 552 242
+        C 562 252, 576 254, 592 251
+        C 620 245, 655 264, 655 306
+        C 655 340, 631 362, 623 394
+        L 612 394
+        L 550 320
+        Z
+        M 565 305
+        C 565 289, 581 283, 600 284
+        C 616 285, 626 294, 625 310
+        C 624 328, 612 344, 601 344
+        C 591 344, 565 322, 565 305
+        Z
+      "/>
+      <!-- Handle inner/underside shadow & glossy top highlight -->
+      <g clip-path="url(#handle-clip)">
+        <path fill="#984d28" d="
+          M 548 242
+          L 570 242
+          C 570 260, 569 273, 582 273
+          C 612 268, 640 280, 638 310
+          C 636 336, 620 353, 615 378
+          L 626 396
+          L 548 396
+          Z
+        "/>
+        <!-- Handle glossy upper specular highlight -->
+        <path fill="#d89964" d="
+          M 588 259
+          C 599 254, 616 255, 629 264
+          C 633 267, 631 272, 626 270
+          C 614 263, 600 262, 590 265
+          C 585 266, 584 261, 588 259
+          Z
+        "/>
+        <ellipse cx="635" cy="275" rx="4.5" ry="2.8" transform="rotate(42 635 275)" fill="#d89964"/>
+      </g>
+    </g>
+
+    <!-- 2. Main Bottle Body & Neck -->
+    <g id="bottle-body">
+      <!-- Base terracotta fill -->
+      <path fill="#bc6c37" d="
+        M 455 232
+        L 454 294
+        C 453 310, 434 323, 412 336
+        C 389 352, 381 376, 381 412
+        L 381 798
+        C 381 829, 422 856.5, 503.5 856.5
+        C 585 856.5, 626 829, 626 798
+        L 626 412
+        C 626 376, 618 352, 595 336
+        C 573 323, 556 310, 555 294
+        L 556 232
+        Z
+      "/>
+
+      <g clip-path="url(#bottle-body-clip)">
+        <!-- Right-side & bottom continuous shadow band -->
+        <path fill="#984d28" d="
+          M 534 230
+          L 636 230
+          L 636 864
+          L 374 864
+          L 374 798
+          C 390 827, 434 844, 503.5 844
+          C 556 844, 582 826, 582 798
+          L 582 422
+          C 582 384, 568 358, 550 336
+          C 539 322, 534 308, 534 294
+          Z
+        "/>
+
+        <!-- Shadow band directly under the collar lip -->
+        <path fill="#984d28" d="
+          M 448 230
+          L 562 230
+          L 562 244
+          C 536 249, 476 249, 448 240
+          Z
+        "/>
+
+        <!-- Neck vertical specular highlight -->
+        <path fill="#d89964" d="
+          M 473 250
+          C 479 251, 484 251, 489 250
+          L 489 298
+          C 489 311, 484 322, 475 323
+          C 467 324, 463 316, 466 307
+          C 470 298, 473 290, 473 280
+          Z
+        "/>
+
+        <!-- Long left-side glossy highlight stripe (shoulder to base) -->
+        <path fill="#d89964" d="
+          M 449 341
+          C 460 339, 470 346, 466 358
+          C 456 380, 449 402, 449 432
+          L 449 818
+          C 449 823, 444 824, 438 823
+          C 420 818, 413 807, 413 794
+          L 413 422
+          C 413 382, 426 348, 449 341
+          Z
+        "/>
+      </g>
+    </g>
+
+    <!-- 3. Embossed Circular Medallion -->
+    <g id="medallion">
+      <!-- Outer bottom dark bevel -->
+      <circle cx="504.5" cy="461.5" r="49.5" fill="#984d28"/>
+      <!-- Outer top light bevel -->
+      <circle cx="504.5" cy="455.0" r="48.5" fill="#d89964"/>
+      <!-- Raised ring main face -->
+      <circle cx="504.5" cy="458.5" r="46.0" fill="#bc6c37"/>
+      <!-- Inner recessed bottom light bevel -->
+      <circle cx="504.5" cy="460.0" r="38.5" fill="#d89964"/>
+      <!-- Inner recessed top dark bevel -->
+      <circle cx="504.5" cy="455.5" r="38.5" fill="#984d28"/>
+      <!-- Center medallion face -->
+      <circle cx="504.5" cy="459.5" r="35.0" fill="#bc6c37"/>
+    </g>
+
+    <!-- 4. Jug Collar & Spout Opening -->
+    <g id="collar-and-spout">
+      <!-- Collar exterior band -->
+      <path fill="#bc6c37" d="
+        M 445 197
+        L 445 224
+        C 445 236, 473 243, 507.5 243
+        C 542 243, 570 236, 570 224
+        L 570 197
+        Z
+      "/>
+      <g clip-path="url(#collar-clip)">
+        <!-- Collar right-side shadow -->
+        <path fill="#984d28" d="
+          M 544 197
+          L 572 197
+          L 572 245
+          L 538 245
+          C 542 236, 544 226, 544 214
+          Z
+        "/>
+        <!-- Collar left-front specular highlight -->
+        <path fill="#d89964" d="
+          M 461 212
+          L 484 216
+          L 484 239
+          C 475 238, 466 236, 461 232
+          Z
+        "/>
+      </g>
+
+      <!-- Spout top lip rim -->
+      <ellipse cx="507.5" cy="197" rx="62.5" ry="18.2" fill="#d89964"/>
+      <!-- Spout dark hollow mouth interior -->
+      <ellipse cx="507.5" cy="196.5" rx="46.5" ry="11.6" fill="#7a3d22"/>
+    </g>
+  </g>
+
+  <!-- 5. Translucent Pouring Liquid Drop (world coordinates, hanging under gravity) -->
+  <g id="liquid-drop">
+    <!-- Soft translucent base pour inside the spout & over the lip -->
+    <path fill="#8fa4b4" fill-opacity="0.62" d="
+      M 294 293.5
+      C 276 293, 260 298, 249 307
+      C 234 319, 220 344, 208 374
+      C 200 394, 197 412, 203 426
+      C 209 440, 220 448, 235 448
+      C 250 448, 262 440, 268 426
+      C 274 412, 270 392, 262 370
+      C 256 353, 251 341, 253 330
+      C 255 320, 274 313, 294 293.5
+      Z
+    "/>
+
+    <!-- Main translucent glass droplet body (softly faded into the mouth pour) -->
+    <path fill="url(#drop-body-grad)" mask="url(#drop-body-mask)" d="
+      M 294 293.5
+      C 276 293, 260 298, 249 307
+      C 234 319, 220 344, 208 374
+      C 200 394, 197 412, 203 426
+      C 209 440, 220 448, 235 448
+      C 250 448, 262 440, 268 426
+      C 274 412, 270 392, 262 370
+      C 256 353, 251 341, 253 330
+      C 255 320, 274 313, 294 293.5
+      Z
+    "/>
+
+    <!-- Layered internal refraction & glow clipped to droplet -->
+    <g clip-path="url(#droplet-clip)">
+      <!-- Soft icy bottom internal caustic glow -->
+      <ellipse cx="235" cy="422" rx="38" ry="30" fill="url(#drop-bottom-glow)"/>
+
+      <!-- Subtle cool-blue inner depth core for glass transparency -->
+      <path fill="#2d435b" fill-opacity="0.28" d="
+        M 243 336
+        C 235 348, 227 368, 225 388
+        C 223 406, 229 417, 239 415
+        C 249 413, 254 400, 251 382
+        C 248 365, 245 350, 243 336
+        Z
+      "/>
+
+      <!-- Crisp inner rim light (left + bottom + right Fresnel ring) -->
+      <path fill="none" stroke="#b5daee" stroke-opacity="0.58" stroke-width="5.5" stroke-linecap="round" d="
+        M 248 310
+        C 234 323, 221 346, 210 375
+        C 202 394, 199 411, 205 425
+        C 211 438, 221 446, 235 446
+        C 249 446, 260 438, 266 425
+        C 272 411, 268 392, 260 370
+        C 254 353, 249 341, 251 330
+      "/>
+
+      <!-- Primary left curved white specular teardrop highlight -->
+      <path fill="url(#drop-spec-left)" d="
+        M 230 351
+        C 223 363, 213 382, 210 398
+        C 207 409, 212 415, 218 415
+        C 223 415, 226 408, 225 397
+        C 224 382, 226 366, 230 351
+        Z
+      "/>
+
+      <!-- Bottom-right curved glossy crescent highlight -->
+      <path fill="url(#drop-spec-br)" d="
+        M 235 436
+        C 246 434, 255 426, 260 413
+        C 262 408, 258 405, 254 410
+        C 249 418, 242 425, 235 429
+        C 230 432, 231 437, 235 436
+        Z
+      "/>
+
+      <!-- Upper spout-lip curved specular highlight streak -->
+      <path fill="#e3f1f8" fill-opacity="0.65" d="
+        M 268 302
+        C 256 306, 246 315, 238 329
+        C 236 333, 239 335, 242 331
+        C 249 320, 258 311, 269 306
+        C 272 305, 271 301, 268 302
+        Z
+      "/>
+    </g>
+
+    <!-- Delicate crisp outer glass edge highlight (free-hanging drop contour) -->
+    <path fill="none" stroke="#c0dff0" stroke-opacity="0.62" stroke-width="1.4" stroke-linecap="round" d="
+      M 255 303
+      C 237 315, 221 342, 208 374
+      C 200 394, 197 412, 203 426
+      C 209 440, 220 448, 235 448
+      C 250 448, 262 440, 268 426
+      C 274 412, 270 392, 262 370
+      C 256 353, 251 341, 253 330
+    "/>
+  </g>
+  </g>
+</svg>

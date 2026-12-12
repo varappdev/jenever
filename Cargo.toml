@@ -54,3 +54,9 @@ rfd = { version = "0.17.2", default-features = false, features = ["xdg-portal", 
 wayland-client = "0.31.15"
 wayland-protocols = { version = "0.32.13", features = ["client", "unstable"] }
 iced = { version = "0.14.0", default-features = false, features = ["advanced", "advanced-shaping", "basic-shaping", "canvas", "crisp", "image", "linux-theme-detection", "thread-pool", "tiny-skia", "tokio", "wayland", "web-colors", "wgpu"] }
+
+[profile.release]
+opt-level = 3
+codegen-units = 1
+strip = true
+lto = "fat"

@@ -8,7 +8,6 @@ use crate::config::{Dirs, write_atomic};
 use crate::error::{Error, IoContext, Result};
 
 pub const STUDIO_ENTRY: &str = "jenever-studio.desktop";
-pub const APP_ENTRY: &str = "jenever.desktop";
 pub const SCHEMES: [&str; 2] = [
     "x-scheme-handler/roblox-studio",
     "x-scheme-handler/roblox-studio-auth",
@@ -33,8 +32,8 @@ fn exec_quote(path: &std::path::Path) -> String {
     out.replace('%', "%%")
 }
 
-/// Writes both menu entries and makes Jenever the default handler for
-/// Studio's links.
+/// Writes Studio's menu entry and makes Jenever the default handler for
+/// Studio's links. Jenever's own entry is left to whatever installed it.
 pub async fn register() -> Result<()> {
     let exe = std::env::current_exe().map_err(Error::CurrentExe)?;
     let exe = exec_quote(&exe);
@@ -52,17 +51,7 @@ pub async fn register() -> Result<()> {
          Terminal=false\n",
         SCHEMES.join(";"),
     );
-    let app = format!(
-        "[Desktop Entry]\n\
-         Type=Application\n\
-         Name=Jenever\n\
-         Comment=Manage Roblox Studio's Wine prefix\n\
-         Exec={exe}\n\
-         Categories=Development;Settings;\n\
-         Terminal=false\n"
-    );
     write_atomic(&dir.join(STUDIO_ENTRY), studio.as_bytes())?;
-    write_atomic(&dir.join(APP_ENTRY), app.as_bytes())?;
 
     let status = tokio::process::Command::new("xdg-mime")
         .arg("default")
@@ -85,15 +74,13 @@ pub async fn register() -> Result<()> {
     Ok(())
 }
 
-/// Removes the menu entries. The link handler goes with them.
+/// Removes Studio's menu entry. The link handler goes with it.
 pub async fn unregister() -> Result<()> {
     let dir = applications();
-    for entry in [STUDIO_ENTRY, APP_ENTRY] {
-        let path = dir.join(entry);
-        match tokio::fs::remove_file(&path).await {
-            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e).at(path),
-            _ => {}
-        }
+    let path = dir.join(STUDIO_ENTRY);
+    match tokio::fs::remove_file(&path).await {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e).at(path),
+        _ => {}
     }
     let _ = tokio::process::Command::new("update-desktop-database")
         .arg(&dir)

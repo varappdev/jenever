@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "https://www.w3.org/Graphics/SVG/1.1/DTD/svg11-flat.dtd">
+<svg xmlns="http://www.w3.org/2000/svg" version="1.1" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Jenever</title>
+  <desc>Monochrome icon of a tilted stoneware jenever jug pouring a drop.</desc>
+  <g fill="currentColor" transform="translate(512 512) scale(1.42) translate(-504.5 -519.5)">
+    <!-- Tilted Jenever Jug (upright geometry rotated -45 deg) -->
+    <g transform="rotate(-45 500 500)">
+      <!-- Main bottle body, neck, handle, and medallion cutout (single compound path, no overlapping fills) -->
+      <path id="jug-body" fill-rule="evenodd" d="
+        M 455 247
+        C 467 254, 486 257, 507.5 257
+        C 532 257, 550 255, 563 252
+        C 573 253, 582 253, 592 251
+        C 620 245, 655 264, 655 306
+        C 655 340, 631 362, 623 394
+        C 625 400, 626 406, 626 412
+        L 626 798
+        C 626 829, 585 856.5, 503.5 856.5
+        C 422 856.5, 381 829, 381 798
+        L 381 412
+        C 381 376, 389 352, 412 336
+        C 434 323, 453 310, 454 294
+        Z
+        M 565 305
+        C 565 289, 581 283, 600 284
+        C 616 285, 626 294, 625 310
+        C 624 328, 612 344, 601 344
+        C 591 344, 565 322, 565 305
+        Z
+        M 504.5 409.5
+        A 49 49 0 1 0 504.5 507.5
+        A 49 49 0 1 0 504.5 409.5
+        Z
+        M 504.5 426.5
+        A 32 32 0 1 1 504.5 490.5
+        A 32 32 0 1 1 504.5 426.5
+        Z
+      "/>
+
+      <!-- Jug collar and open spout with pour channel on left lip -->
+      <path id="jug-collar" d="
+        M 480 180.6
+        A 62.5 18.2 0 0 1 570 197
+        L 570 224
+        C 570 236, 542 243, 507.5 243
+        C 473 243, 445 236, 445 224
+        L 445 221
+        C 445 217, 447 215.5, 452 215.4
+        C 463 215, 475 214.3, 486 212
+        C 494 210.5, 501 208.5, 507.5 208.5
+        C 533 208.5, 554 203.1, 554 196.5
+        C 554 189.9, 533 184.5, 507.5 184.5
+        C 498 184.5, 490 185.2, 482.5 186.4
+        C 478 187.1, 476 181.4, 480 180.6
+        Z
+      "/>
+    </g>
+
+    <!-- Pouring liquid drop (world coordinates, hanging under gravity) with specular cutout -->
+    <path id="liquid-drop" fill-rule="evenodd" d="
+      M 285 296.5
+      C 271 295.5, 258 300, 248 308
+      C 233 320, 220 344, 208 374
+      C 200 394, 197 412, 203 426
+      C 209 440, 220 448, 235 448
+      C 250 448, 262 440, 268 426
+      C 274 412, 270 392, 262 370
+      C 256 353, 251 341, 253 330
+      C 255 320, 270 313, 286 298.5
+      C 287.5 297.2, 286.8 296.6, 285 296.5
+      Z
+      M 231 350
+      C 223 363, 213 383, 210 399
+      C 207 411, 213 417, 220 417
+      C 225 417, 228 409, 227 398
+      C 226 382, 228 366, 231 350
+      Z
+    "/>
+  </g>
+</svg>

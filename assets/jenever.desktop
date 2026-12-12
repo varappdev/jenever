@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Jenever
+GenericName=Roblox Studio Launcher
+Comment=Roblox Studio launcher for Linux
+Exec=jenever
+Icon=jenever
+Terminal=false
+Categories=Development;Game;
+Keywords=roblox;studio;wine;launcher;
+StartupWMClass=jenever

@@ -991,8 +991,8 @@ impl App {
             group(
                 "Desktop",
                 vec![item(
-                    "Menu entries and link handler",
-                    "Adds Roblox Studio and Jenever to the app menu and opens \
+                    "Menu entry and link handler",
+                    "Adds Roblox Studio to the app menu and opens \
                      roblox-studio: links with Jenever",
                     if self.status.handler {
                         button("Remove")
