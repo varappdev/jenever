@@ -7,6 +7,7 @@
 //! - [`Snapshot`] reads a prefix without running Wine: Windows to Unix
 //!   paths with `%VARIABLES%` expanded, known folders, the registry,
 //!   installed programs and shortcuts.
+//! - [`icon::extract_png`] takes a program's icon out of its `.exe`.
 //!
 //! ```no_run
 //! # async fn run() -> jenever_wine::Result<()> {
@@ -30,6 +31,7 @@
 
 pub mod env;
 mod error;
+pub mod icon;
 mod lnk;
 pub mod paths;
 mod prefix;

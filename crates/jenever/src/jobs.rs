@@ -232,7 +232,11 @@ async fn execute(
             Ok(None)
         }
         Job::RegisterHandler => {
-            desktop::register().await?;
+            let exe = launcher::prefix(&config)
+                .ok()
+                .and_then(|prefix| launcher::current_deployment(&config, &prefix))
+                .map(|dir| dir.join(jenever_bootstrapper::STUDIO_EXE));
+            desktop::register(exe.as_deref()).await?;
             Ok(None)
         }
         Job::UnregisterHandler => {
@@ -391,9 +395,13 @@ async fn prepare(
         tracing::warn!("fast flags: {e:#}");
     }
 
+    let studio_exe = dir.join(jenever_bootstrapper::STUDIO_EXE);
     if register && !desktop::is_registered().await {
         r.step("Registering roblox-studio: links");
-        desktop::register().await?;
+        desktop::register(Some(&studio_exe)).await?;
+    } else if let Err(e) = desktop::refresh_icon(&studio_exe).await {
+        // The menu entry keeps its old icon, or none.
+        tracing::warn!("Studio's icon: {e:#}");
     }
 
     if let (true, Some(dark)) = (config.match_system_theme, dark) {

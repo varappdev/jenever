@@ -1,8 +1,9 @@
 //! Desktop integration: menu entries, and the handler for the
 //! `roblox-studio:` and `roblox-studio-auth:` links that the website and
-//! Studio's sign-in open in the Linux browser.
+//! Studio's sign-in open in the Linux browser. Studio's entry wears the
+//! icon taken out of the installed `RobloxStudioBeta.exe`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::config::{Dirs, write_atomic};
 use crate::error::{Error, IoContext, Result};
@@ -15,6 +16,23 @@ pub const SCHEMES: [&str; 2] = [
 
 fn applications() -> PathBuf {
     Dirs::get().data_home.join("applications")
+}
+
+/// Studio's icon, as taken from its executable.
+fn icon_path() -> PathBuf {
+    Dirs::get().data.join("roblox-studio.png")
+}
+
+/// Takes Studio's icon out of `exe` and keeps it for the menu entry.
+/// Returns whether the kept icon changed.
+fn install_icon(exe: &Path) -> Result<bool> {
+    let png = jenever_wine::icon::extract_png(exe)?;
+    let path = icon_path();
+    if std::fs::read(&path).is_ok_and(|old| old == png) {
+        return Ok(false);
+    }
+    write_atomic(&path, &png)?;
+    Ok(true)
 }
 
 /// Quotes a path for an `Exec=` line.
@@ -32,12 +50,20 @@ fn exec_quote(path: &std::path::Path) -> String {
     out.replace('%', "%%")
 }
 
-/// Writes Studio's menu entry and makes Jenever the default handler for
-/// Studio's links. Jenever's own entry is left to whatever installed it.
-pub async fn register() -> Result<()> {
+/// Writes Studio's menu entry, with Studio's icon when it has been taken
+/// out of the executable.
+fn write_entry() -> Result<()> {
     let exe = std::env::current_exe().map_err(Error::CurrentExe)?;
     let exe = exec_quote(&exe);
-    let dir = applications();
+    let icon = icon_path();
+    // An Icon= value is a plain string, not an Exec= argument: only
+    // backslashes and line breaks need escaping.
+    let icon = if icon.is_file() {
+        let path = icon.to_string_lossy();
+        format!("Icon={}\n", path.replace('\\', "\\\\").replace('\n', "\\n"))
+    } else {
+        String::new()
+    };
 
     let studio = format!(
         "[Desktop Entry]\n\
@@ -48,10 +74,25 @@ pub async fn register() -> Result<()> {
          Categories=Development;Game;\n\
          MimeType={};\n\
          StartupWMClass=robloxstudiobeta.exe\n\
+         {icon}\
          Terminal=false\n",
         SCHEMES.join(";"),
     );
-    write_atomic(&dir.join(STUDIO_ENTRY), studio.as_bytes())?;
+    write_atomic(&applications().join(STUDIO_ENTRY), studio.as_bytes())
+}
+
+/// Writes Studio's menu entry and makes Jenever the default handler for
+/// Studio's links. Jenever's own entry is left to whatever installed it.
+/// With `studio_exe`, the entry gets Studio's own icon.
+pub async fn register(studio_exe: Option<&Path>) -> Result<()> {
+    if let Some(exe) = studio_exe
+        && let Err(e) = install_icon(exe)
+    {
+        // The entry works without it.
+        tracing::warn!("Studio's icon: {e:#}");
+    }
+    write_entry()?;
+    let dir = applications();
 
     let status = tokio::process::Command::new("xdg-mime")
         .arg("default")
@@ -74,13 +115,34 @@ pub async fn register() -> Result<()> {
     Ok(())
 }
 
-/// Removes Studio's menu entry. The link handler goes with it.
+/// Gives an existing menu entry the icon of the Studio at `studio_exe`,
+/// after an update changed it or for an entry written before it was
+/// known. Does nothing when Studio's entry is not there.
+pub async fn refresh_icon(studio_exe: &Path) -> Result<()> {
+    let dir = applications();
+    let Ok(entry) = std::fs::read_to_string(dir.join(STUDIO_ENTRY)) else {
+        return Ok(());
+    };
+    let changed = install_icon(studio_exe)?;
+    if changed || !entry.lines().any(|l| l.starts_with("Icon=")) {
+        write_entry()?;
+        let _ = tokio::process::Command::new("update-desktop-database")
+            .arg(&dir)
+            .status()
+            .await;
+    }
+    Ok(())
+}
+
+/// Removes Studio's menu entry and its icon. The link handler goes with
+/// it.
 pub async fn unregister() -> Result<()> {
     let dir = applications();
-    let path = dir.join(STUDIO_ENTRY);
-    match tokio::fs::remove_file(&path).await {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e).at(path),
-        _ => {}
+    for path in [dir.join(STUDIO_ENTRY), icon_path()] {
+        match tokio::fs::remove_file(&path).await {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e).at(path),
+            _ => {}
+        }
     }
     let _ = tokio::process::Command::new("update-desktop-database")
         .arg(&dir)

@@ -34,6 +34,9 @@ pub enum Error {
     #[error("invalid shortcut {path}: {reason}")]
     InvalidShortcut { path: PathBuf, reason: &'static str },
 
+    #[error("could not take the icon out of {path}: {reason}")]
+    Icon { path: PathBuf, reason: &'static str },
+
     #[error("`{command}` exited unsuccessfully ({status})")]
     Wine {
         command: String,

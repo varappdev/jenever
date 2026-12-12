@@ -6,6 +6,7 @@ license.workspace = true
 description = "Create, inspect and run programs in Wine prefixes"
 
 [dependencies]
+png.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "process", "rt"] }
 tracing.workspace = true
