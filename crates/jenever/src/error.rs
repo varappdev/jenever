@@ -82,6 +82,9 @@ pub enum Error {
     #[error("the newest DXVK release has no dxvk-*.tar.gz")]
     NoDxvkTarball,
 
+    #[error("there is nowhere to download the {0} fonts from")]
+    NoFontSource(&'static str),
+
     #[error("the Roblox Client Tracker's flag list looks broken ({0} flags)")]
     BrokenCatalog(usize),
 

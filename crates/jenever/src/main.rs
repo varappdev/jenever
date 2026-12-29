@@ -21,6 +21,7 @@ mod dxvk;
 mod error;
 mod fflags;
 mod flatpak;
+mod fonts;
 mod gin;
 mod gpu;
 mod jobs;
@@ -62,8 +63,8 @@ enum Command {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<OsString>,
     },
-    /// Set everything up without a window: Gin, the prefix, Studio,
-    /// WebView2 and the link handler.
+    /// Set everything up without a window: Gin, the prefix, Microsoft's
+    /// fonts, Studio, WebView2 and the link handler.
     Setup,
     /// Download the newest Roblox Studio.
     Update,

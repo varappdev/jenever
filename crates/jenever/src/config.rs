@@ -162,6 +162,11 @@ impl Dirs {
         self.data.join("dxvk")
     }
 
+    /// Microsoft's fonts, one folder an archive they came in.
+    pub fn fonts(&self) -> PathBuf {
+        self.data.join("fonts")
+    }
+
     pub fn logs(&self) -> PathBuf {
         self.state.join("logs")
     }

@@ -14,7 +14,7 @@ Roblox game developers on Linux who want Roblox Studio to just work. They mostly
 
 ## Product Purpose
 
-Jenever runs Roblox Studio on Linux inside a Wine prefix. It downloads Gin (Wine with Roblox Studio fixes), creates the prefix, installs and updates Studio, WebView2 and DXVK, registers the `roblox-studio:` link handler and menu entries, manages fast flags, and exposes MCP servers so AI assistants can edit places in Studio or debug Studio under Wine. Success: Studio starts and stays working with as little time spent in Jenever as possible.
+Jenever runs Roblox Studio on Linux inside a Wine prefix. It downloads Gin (Wine with Roblox Studio fixes), creates the prefix, installs and updates Studio, WebView2 and DXVK, adds Microsoft's common fonts, registers the `roblox-studio:` link handler and menu entries, manages fast flags, and exposes MCP servers so AI assistants can edit places in Studio or debug Studio under Wine. Success: Studio starts and stays working with as little time spent in Jenever as possible.
 
 ## Positioning
 

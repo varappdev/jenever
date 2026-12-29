@@ -263,8 +263,8 @@ impl App {
             page = page.push(
                 text(
                     "Set up downloads Gin (Wine with Roblox Studio fixes), creates the \
-                     prefix, puts Roblox Studio in it, installs WebView2 for signing in, \
-                     and makes Jenever open roblox-studio: links.",
+                     prefix, puts Roblox Studio in it, installs WebView2 for signing in \
+                     and Microsoft's common fonts, and makes Jenever open roblox-studio: links.",
                 )
                 .size(14)
                 .style(style::muted),
@@ -449,6 +449,21 @@ impl App {
                     Action {
                         label: "Manage",
                         message: Some(Message::Navigate(Page::FastFlags)),
+                    }
+                    .button(),
+                ),
+                item(
+                    "Microsoft fonts",
+                    if s.fonts {
+                        "Arial, Times New Roman, Verdana and others are in the prefix"
+                    } else {
+                        "Arial, Times New Roman, Verdana and others, from Microsoft's own \
+                         installers; about 4 MB. Microsoft's licence terms apply"
+                    },
+                    Action {
+                        label: if s.fonts { "Installed" } else { "Install" },
+                        message: (!busy && s.prefix_ready && !s.fonts)
+                            .then_some(Message::Start(Job::InstallFonts)),
                     }
                     .button(),
                 ),

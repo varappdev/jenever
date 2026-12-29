@@ -11,11 +11,11 @@ use jenever_bootstrapper::Progress;
 
 use crate::config::{Config, WineChoice};
 use crate::error::{Error, Result};
-use crate::{desktop, dxvk, fflags, gin, launcher};
+use crate::{desktop, dxvk, fflags, fonts, gin, launcher};
 
 #[derive(Debug, Clone)]
 pub enum Job {
-    /// Everything Studio needs: Gin, the prefix, Studio, WebView2 and,
+    /// Everything Studio needs: Gin, the prefix, fonts, Studio, WebView2 and,
     /// with `register`, the link handler. Then starts Studio with `launch`.
     Prepare {
         launch: Option<Vec<OsString>>,
@@ -25,6 +25,8 @@ pub enum Job {
     UpdateStudio,
     InstallGin(gin::Release),
     InstallWebView2,
+    /// Puts Microsoft's common fonts in the prefix.
+    InstallFonts,
     /// Downloads the newest DXVK and puts it in the prefix.
     UpdateDxvk,
     /// Puts DXVK in the prefix or takes it out, as the settings say.
@@ -49,6 +51,7 @@ impl Job {
             Job::UpdateStudio => "Updating Roblox Studio",
             Job::InstallGin(_) => "Downloading Gin",
             Job::InstallWebView2 => "Installing WebView2",
+            Job::InstallFonts => "Installing Microsoft's fonts",
             Job::UpdateDxvk => "Updating DXVK",
             Job::ApplyDxvk => "Changing the Direct3D setting",
             Job::ConfigurePrefix => "Applying display settings",
@@ -197,6 +200,11 @@ async fn execute(
             launcher::install_webview2(&prefix, &dir).await?;
             Ok(None)
         }
+        Job::InstallFonts => {
+            let prefix = launcher::prefix(&config)?;
+            install_fonts(&prefix, r).await?;
+            Ok(None)
+        }
         Job::UpdateDxvk => {
             let prefix = launcher::prefix(&config)?;
             r.step("Finding the newest DXVK");
@@ -284,6 +292,29 @@ async fn download_dxvk(release: &dxvk::Release, r: &Reporter) -> Result<()> {
     .await
 }
 
+/// Downloads Microsoft's fonts, unless they are here already, and puts them
+/// in the prefix. Those that did download are installed even if others fail.
+async fn install_fonts(prefix: &jenever_wine::Prefix, r: &Reporter) -> Result<()> {
+    if fonts::installed(prefix) {
+        return Ok(());
+    }
+    r.step("Downloading Microsoft's fonts");
+    let last = AtomicU64::new(u64::MAX);
+    let downloaded = fonts::download(&gin::client(), |file, files, done, total| {
+        let step = done * 200 / total.max(1);
+        if last.swap(step, Ordering::Relaxed) != step {
+            r.progress(
+                (total > 0).then_some(done as f32 / total as f32),
+                format!("File {file} of {files}: {}", mb(done)),
+            );
+        }
+    })
+    .await;
+    r.step("Installing Microsoft's fonts");
+    fonts::install(prefix).await?;
+    downloaded
+}
+
 /// Puts DXVK in the prefix or takes it out, to match the settings. A
 /// prefix that already has it keeps its version; the newest download is
 /// used, or the newest release when there is none.
@@ -343,6 +374,15 @@ async fn prepare(
         // The desktop's scale may have changed since the last launch; not
         // worth failing a launch over.
         tracing::warn!("{e:#}");
+    }
+
+    // Not on every launch: a mirror that is down should not hold Studio up.
+    // Before anything else starts Wine, which looks for fonts only then.
+    if (first_time || launch.is_none())
+        && let Err(e) = install_fonts(&prefix, r).await
+    {
+        // Everything works without them; the overview offers them again.
+        tracing::warn!("fonts: {e:#}");
     }
 
     if let Err(e) = sync_dxvk(config, &prefix, r).await {

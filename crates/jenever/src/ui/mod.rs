@@ -24,7 +24,7 @@ use crate::gin::{self, Release};
 use crate::jobs::{self, Event, Job};
 use crate::launcher::{self, Tool};
 use crate::mcp::{self, Client, Server};
-use crate::{debug, desktop, dxvk, flatpak};
+use crate::{debug, desktop, dxvk, flatpak, fonts};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -56,6 +56,8 @@ pub struct Status {
     pub webview2: bool,
     /// The DXVK version in the prefix.
     pub dxvk: Option<String>,
+    /// Whether Microsoft's fonts are in the prefix.
+    pub fonts: bool,
     pub handler: bool,
     pub gin_installed: Vec<String>,
     /// Whether the installed Studio has `StudioMCP.exe`.
@@ -815,6 +817,11 @@ impl App {
                                     Some(format!("{} is installed and in use.", r.tag))
                                 }
                                 Job::InstallWebView2 => Some("WebView2 is installed.".into()),
+                                Job::InstallFonts => Some(
+                                    "The fonts are installed. Programs already open in the \
+                                     prefix see them once everything in it is closed."
+                                        .into(),
+                                ),
                                 Job::UpdateDxvk => Some("DXVK is up to date.".into()),
                                 Job::ApplyDxvk => Some(
                                     if self.config.dxvk {
@@ -888,11 +895,13 @@ async fn load_status(config: Config) -> Status {
                 prefix.is_running(),
                 launcher::webview2_installed(&prefix),
                 dxvk::installed(&prefix),
+                fonts::installed(&prefix),
                 dir,
             )
         })
         .await;
-        if let Ok((ready, running, webview2, dxvk, dir)) = disk {
+        if let Ok((ready, running, webview2, dxvk, fonts, dir)) = disk {
+            status.fonts = fonts;
             status.dxvk = dxvk;
             status.prefix_ready = ready;
             status.prefix_running = running;
