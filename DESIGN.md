@@ -254,7 +254,7 @@ A fixed 210px rail on the left (padding 28px 16px): the "Jenever" wordmark (30px
 
 Pages stack at 20px: page title, banners (8px apart), page body. The Overview stacks at 24px: header row (display title and subtitle on the left, the big action on the right, 20px gap), the open step slab if any, the step grid, then the "Also here" group.
 
-The step grid is three equal columns with 12px gaps and fixed 150px rows; cards are 16px padded with the callout and action pinned to the foot. Other pages are groups: a 19px Black title, 8px, a 3px ink rule, then rows separated by 2px edge rules. A row is 14px top and bottom, a title over a 13px muted subtitle (2px apart) on the left, its control on the right, 16px between. Controls in a row sit 8px apart. The manager window opens at 1000 x 720; the launch splash at 440 x 200.
+The step grid is three equal columns with 12px gaps and fixed 150px rows; cards are 16px padded with the callout and action pinned to the foot. Other pages are groups: a 19px Black title, 8px, a 3px ink rule, then rows separated by 2px edge rules. A row is 14px top and bottom, a title over a 13px muted subtitle (2px apart) on the left, its control on the right, 16px between. Controls in a row sit 8px apart. The manager window opens at 1000 x 720; the launch splash at a fixed 440 x 200, so tiling window managers float it.
 
 **The Unboxed Groups Rule.** Groups sit directly on the ground under their ink rule. Only steps, the progress card, banners and code wells are boxed.
 

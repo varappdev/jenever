@@ -136,9 +136,11 @@ fn main() -> ExitCode {
 }
 
 fn gui(mode: Mode) -> Result<()> {
-    let size = match mode {
-        Mode::Manager => iced::Size::new(1000.0, 720.0),
-        Mode::Launch(_) => iced::Size::new(440.0, 200.0),
+    // Tiling window managers float windows of a fixed size, so the splash
+    // stays small there instead of filling a tile.
+    let (size, resizable) = match mode {
+        Mode::Manager => (iced::Size::new(1000.0, 720.0), true),
+        Mode::Launch(_) => (iced::Size::new(440.0, 200.0), false),
     };
     iced::application(move || App::new(mode.clone()), App::update, App::view)
         .title(App::title)
@@ -156,6 +158,7 @@ fn gui(mode: Mode) -> Result<()> {
         .font(include_bytes!("../assets/fonts/Archivo-ExtraBold.ttf").as_slice())
         .font(include_bytes!("../assets/fonts/Archivo-Black.ttf").as_slice())
         .window_size(size)
+        .resizable(resizable)
         .run()?;
     Ok(())
 }
