@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.varappdev.jenever</id>
+  <name>Jenever</name>
+  <summary>Run Roblox Studio on Linux</summary>
+  <developer id="io.github.varappdev">
+    <name>varappdev</name>
+  </developer>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>(MIT OR Apache-2.0) AND OFL-1.1</project_license>
+  <description>
+    <p>
+      Jenever sets up Roblox Studio on Linux and keeps it working. It downloads Gin, a build of
+      Wine with fixes for Roblox Studio on Wayland, installs and updates Studio, and opens
+      Studio's links from the browser.
+    </p>
+    <ul>
+      <li>Set everything up in one step, then start Studio from the app menu</li>
+      <li>Run Direct3D through DXVK, on the dedicated GPU if you like</li>
+      <li>Follow the desktop's scale and dark mode</li>
+      <li>Manage fast flags</li>
+      <li>Let AI assistants edit places in Studio through its MCP server</li>
+    </ul>
+    <p>
+      Jenever is not made by or affiliated with Roblox Corporation. Roblox Studio is downloaded
+      from Roblox and has its own terms.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.varappdev.jenever.desktop</launchable>
+  <url type="homepage">https://github.com/varappdev/jenever</url>
+  <url type="bugtracker">https://github.com/varappdev/jenever/issues</url>
+  <url type="vcs-browser">https://github.com/varappdev/jenever</url>
+  <provides>
+    <binary>jenever</binary>
+    <mediatype>x-scheme-handler/roblox-studio</mediatype>
+    <mediatype>x-scheme-handler/roblox-studio-auth</mediatype>
+  </provides>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <content_rating type="oars-1.1"/>
+</component>

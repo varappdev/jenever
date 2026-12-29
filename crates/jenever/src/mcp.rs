@@ -20,7 +20,7 @@ use serde_json::{Map, Value, json};
 
 use crate::config::{Config, write_atomic};
 use crate::error::{Error, IoContext, Result};
-use crate::launcher;
+use crate::{flatpak, launcher};
 
 /// The MCP servers Jenever offers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -92,9 +92,14 @@ pub fn serve(config: &Config, verbose: bool) -> Result<std::convert::Infallible>
     })
 }
 
-/// The command a client should run for a server: this executable with its
-/// arguments.
+/// The command a client should run for a server: this executable, or
+/// `flatpak run` with the app's ID, with the server's arguments.
 pub fn command(server: Server) -> (PathBuf, Vec<String>) {
+    if let Some(id) = flatpak::app_id() {
+        let mut args = vec!["run".into(), id.into()];
+        args.extend(server.args());
+        return ("flatpak".into(), args);
+    }
     let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("jenever"));
     (exe, server.args())
 }
@@ -212,6 +217,12 @@ impl Client {
         }
     }
 
+    /// Whether Jenever can reach clients at all. A Flatpak sees neither
+    /// their programs nor their settings.
+    pub fn can_add() -> bool {
+        flatpak::app_id().is_none()
+    }
+
     /// Whether the client seems to be installed.
     pub fn is_available(self) -> bool {
         match self.method() {
@@ -280,6 +291,9 @@ impl Client {
     /// Adds the server to the client's user settings, replacing an older
     /// entry of the same name (for example one with another path).
     pub async fn add(self, server: Server) -> Result<()> {
+        if !Self::can_add() {
+            return Err(Error::McpAddInFlatpak);
+        }
         let (exe, args) = command(server);
         match self.method() {
             Method::Cli(bin) => {

@@ -187,6 +187,12 @@ pub enum Error {
     #[error("Jenever's MCP server: {0}")]
     Mcp(String),
 
+    #[error(
+        "the Flatpak cannot change other apps' settings; add the server by hand with what \
+         `jenever mcp config` prints"
+    )]
+    McpAddInFlatpak,
+
     #[error("`{0}` is not on PATH")]
     NotOnPath(&'static str),
 
@@ -213,6 +219,9 @@ pub enum Error {
     // The program itself.
     #[error("starting the async runtime: {0}")]
     Runtime(#[source] std::io::Error),
+
+    #[error("serving Jenever's other sandboxes: {0}")]
+    FlatpakAgent(#[source] std::io::Error),
 
     #[error(transparent)]
     Gui(#[from] iced::Error),

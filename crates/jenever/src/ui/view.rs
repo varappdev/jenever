@@ -12,9 +12,10 @@ use iced::{Alignment, Center, Color, Element, Fill, Length, Shrink, Theme};
 use super::style::{self, BLACK, EXTRABOLD, SEMIBOLD};
 use super::{App, Message, Mode, Page, WineKind};
 use crate::config::{Dirs, WineChoice};
+use crate::desktop;
 use crate::jobs::{Job, mb};
 use crate::launcher::Tool;
-use crate::mcp;
+use crate::mcp::{self, Client};
 
 const CONTENT_WIDTH: f32 = 860.0;
 
@@ -627,16 +628,26 @@ impl App {
                     ),
                 ],
             ),
+            Client::can_add().then(|| {
+                column![
+                    group(
+                        "Add Studio's server to an assistant",
+                        self.client_rows(mcp::Server::Studio)
+                    ),
+                    group(
+                        "Add Jenever's server to an assistant",
+                        self.client_rows(mcp::Server::Jenever)
+                    ),
+                ]
+                .spacing(20)
+            }),
             group(
-                "Add Studio's server to an assistant",
-                self.client_rows(mcp::Server::Studio)
-            ),
-            group(
-                "Add Jenever's server to an assistant",
-                self.client_rows(mcp::Server::Jenever)
-            ),
-            group(
-                "Any other MCP client",
+                if Client::can_add() {
+                    "Any other MCP client"
+                } else {
+                    // The Flatpak cannot reach assistants to add them itself.
+                    "Add the servers to an assistant"
+                },
                 vec![
                     command_row("Studio's server", mcp::Server::Studio),
                     snippet_box(mcp::Server::Studio),
@@ -693,7 +704,7 @@ impl App {
         let mut wine_rows = vec![item(
             "Wine build",
             "Gin is Wine with patches for Roblox Studio on Wayland",
-            pick_list(WineKind::ALL, Some(kind), Message::WineKind)
+            pick_list(WineKind::all(), Some(kind), Message::WineKind)
                 .style(style::pick)
                 .into(),
         )];
@@ -994,7 +1005,9 @@ impl App {
                     "Menu entry and link handler",
                     "Adds Roblox Studio to the app menu and opens \
                      roblox-studio: links with Jenever",
-                    if self.status.handler {
+                    if desktop::is_packaged() {
+                        badge("From the Flatpak", true)
+                    } else if self.status.handler {
                         // Re-registering rewrites the entry, takes Studio's
                         // icon again and makes Jenever the link handler
                         // again, in case something else took it over.

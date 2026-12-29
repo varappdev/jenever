@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Roblox Studio
+Comment=Roblox Studio under Wine, started by Jenever
+Exec=jenever run %u
+Icon=io.github.varappdev.jenever
+Terminal=false
+Categories=Development;Game;
+MimeType=x-scheme-handler/roblox-studio;x-scheme-handler/roblox-studio-auth;
+StartupWMClass=robloxstudiobeta.exe

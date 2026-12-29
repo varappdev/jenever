@@ -16,6 +16,7 @@ open.workspace = true
 reqwest.workspace = true
 rfd.workspace = true
 rmcp.workspace = true
+rustix.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["preserve_order"] }

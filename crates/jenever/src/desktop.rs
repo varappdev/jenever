@@ -2,17 +2,26 @@
 //! `roblox-studio:` and `roblox-studio-auth:` links that the website and
 //! Studio's sign-in open in the Linux browser. Studio's entry wears the
 //! icon taken out of the installed `RobloxStudioBeta.exe`.
+//!
+//! A Flatpak cannot write menu entries, so its package brings both entries
+//! and registering does nothing there.
 
 use std::path::{Path, PathBuf};
 
 use crate::config::{Dirs, write_atomic};
 use crate::error::{Error, IoContext, Result};
+use crate::flatpak;
 
 pub const STUDIO_ENTRY: &str = "jenever-studio.desktop";
 pub const SCHEMES: [&str; 2] = [
     "x-scheme-handler/roblox-studio",
     "x-scheme-handler/roblox-studio-auth",
 ];
+
+/// Whether the entries came with the package rather than from Jenever.
+pub fn is_packaged() -> bool {
+    flatpak::app_id().is_some()
+}
 
 fn applications() -> PathBuf {
     Dirs::get().data_home.join("applications")
@@ -85,6 +94,9 @@ fn write_entry() -> Result<()> {
 /// Studio's links. Jenever's own entry is left to whatever installed it.
 /// With `studio_exe`, the entry gets Studio's own icon.
 pub async fn register(studio_exe: Option<&Path>) -> Result<()> {
+    if is_packaged() {
+        return Ok(());
+    }
     if let Some(exe) = studio_exe
         && let Err(e) = install_icon(exe)
     {
@@ -154,6 +166,9 @@ pub async fn unregister() -> Result<()> {
 /// Whether Jenever's entry exists and handles `roblox-studio-auth:` links,
 /// which sign-in needs.
 pub async fn is_registered() -> bool {
+    if is_packaged() {
+        return true;
+    }
     if !applications().join(STUDIO_ENTRY).is_file() {
         return false;
     }

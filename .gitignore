@@ -267,3 +267,12 @@ nohup.out
 
 # Per-machine settings
 .impeccable/config.local.json
+
+###-------------###
+###  Flatpak    ###
+###-------------###
+
+/flatpak/.flatpak-builder/
+/flatpak/build/
+/flatpak/repo/
+/flatpak/*.flatpak

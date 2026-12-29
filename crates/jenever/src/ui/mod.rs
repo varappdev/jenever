@@ -24,7 +24,7 @@ use crate::gin::{self, Release};
 use crate::jobs::{self, Event, Job};
 use crate::launcher::{self, Tool};
 use crate::mcp::{self, Client, Server};
-use crate::{debug, desktop, dxvk};
+use crate::{debug, desktop, dxvk, flatpak};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -192,7 +192,15 @@ pub enum WineKind {
 }
 
 impl WineKind {
-    pub const ALL: [WineKind; 3] = [WineKind::Gin, WineKind::Custom, WineKind::System];
+    /// The kinds to choose from. A Flatpak has no system Wine.
+    pub fn all() -> &'static [WineKind] {
+        const ALL: [WineKind; 3] = [WineKind::Gin, WineKind::Custom, WineKind::System];
+        if flatpak::app_id().is_some() {
+            &ALL[..2]
+        } else {
+            &ALL
+        }
+    }
 
     pub fn of(choice: &WineChoice) -> Self {
         match choice {

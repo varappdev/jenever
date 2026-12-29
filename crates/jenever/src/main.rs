@@ -20,6 +20,7 @@ mod desktop;
 mod dxvk;
 mod error;
 mod fflags;
+mod flatpak;
 mod gin;
 mod gpu;
 mod jobs;
@@ -80,6 +81,9 @@ enum Command {
         #[arg(short, long)]
         verbose: bool,
     },
+    /// Runs commands for Jenever's other Flatpak sandboxes.
+    #[command(name = flatpak::AGENT_COMMAND, hide = true)]
+    FlatpakAgent { dir: std::path::PathBuf },
 }
 
 #[derive(Subcommand)]
@@ -115,6 +119,17 @@ fn main() -> ExitCode {
         .with_writer(std::io::stderr)
         .init();
 
+    if !matches!(cli.command, Some(Command::FlatpakAgent { .. })) {
+        match flatpak::forward() {
+            Ok(Some(code)) => return code.into(),
+            Ok(None) => {}
+            Err(e) => {
+                eprintln!("jenever: reaching the running Jenever sandbox: {e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
+
     let result = match cli.command {
         None => gui(Mode::Manager),
         Some(Command::Run { args }) => gui(Mode::Launch(args)),
@@ -125,6 +140,7 @@ fn main() -> ExitCode {
         Some(Command::Update) => headless(Job::UpdateStudio),
         Some(Command::Stop) => headless(Job::StopPrefix),
         Some(Command::Mcp { action, verbose }) => run_mcp(action, verbose),
+        Some(Command::FlatpakAgent { dir }) => flatpak::agent(&dir).map_err(Error::FlatpakAgent),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -157,8 +173,17 @@ fn gui(mode: Mode) -> Result<()> {
         .font(include_bytes!("../assets/fonts/Archivo-SemiBold.ttf").as_slice())
         .font(include_bytes!("../assets/fonts/Archivo-ExtraBold.ttf").as_slice())
         .font(include_bytes!("../assets/fonts/Archivo-Black.ttf").as_slice())
-        .window_size(size)
-        .resizable(resizable)
+        .window(iced::window::Settings {
+            size,
+            resizable,
+            // The desktop entry's name, which is how Wayland desktops find
+            // the window's icon.
+            platform_specific: iced::window::settings::PlatformSpecific {
+                application_id: flatpak::app_id().unwrap_or("jenever").into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        })
         .run()?;
     Ok(())
 }

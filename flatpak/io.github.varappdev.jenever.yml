@@ -1,0 +1,65 @@
+# Builds the working tree this file sits in; see README.md for the commands.
+id: io.github.varappdev.jenever
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: jenever
+
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  # Not fallback-x11: another Wine build may use X11 in a Wayland session.
+  - --socket=x11
+  - --socket=pulseaudio
+  # The GPU, controllers, and /dev/ntsync, which has no permission of its own.
+  - --device=all
+  # Wine sets up 32-bit code segments (modify_ldt) to run 32-bit programs,
+  # such as WebView2's setup.
+  - --allow=multiarch
+  # ptrace, for Wine's debugger and Studio's own process checks.
+  - --allow=devel
+  # Studio saves places, autosaves and screenshots through Wine, which does
+  # not use the file portal.
+  - --filesystem=xdg-documents
+  - --filesystem=xdg-pictures
+
+modules:
+  - name: jenever
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin
+      env:
+        CARGO_HOME: /run/build/jenever/cargo
+        CARGO_NET_OFFLINE: 'true'
+    build-commands:
+      # In a clone without Git LFS the fonts are pointer files, which would
+      # be embedded as they are.
+      - '! grep -l "^version https://git-lfs" crates/jenever/assets/fonts/*.ttf'
+      - cargo build --frozen --release -p jenever
+      - install -Dm755 target/release/jenever -t /app/bin
+      - install -Dm644 assets/icon.svg /app/share/icons/hicolor/scalable/apps/$FLATPAK_ID.svg
+      - install -Dm644 assets/icon-monochrome.svg /app/share/icons/hicolor/symbolic/apps/$FLATPAK_ID-symbolic.svg
+      - install -Dm644 assets/jenever.desktop /app/share/applications/$FLATPAK_ID.desktop
+      - >-
+        desktop-file-edit --set-icon=$FLATPAK_ID
+        --set-key=StartupWMClass --set-value=$FLATPAK_ID
+        /app/share/applications/$FLATPAK_ID.desktop
+      - install -Dm644 flatpak/$FLATPAK_ID.Studio.desktop -t /app/share/applications
+      - install -Dm644 flatpak/$FLATPAK_ID.metainfo.xml -t /app/share/metainfo
+      - install -Dm644 LICENSES/MIT LICENSES/Apache-2.0 -t /app/share/licenses/$FLATPAK_ID
+      - install -Dm644 crates/jenever/assets/fonts/OFL.txt /app/share/licenses/$FLATPAK_ID/OFL-Archivo.txt
+    sources:
+      - type: dir
+        path: ..
+        skip:
+          - .git
+          - target
+          - pkg
+          - src
+          - flatpak/build
+          - flatpak/repo
+          - flatpak/.flatpak-builder
+      - cargo-sources.json
