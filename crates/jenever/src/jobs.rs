@@ -253,7 +253,7 @@ async fn execute(
 }
 
 async fn install_gin(release: &gin::Release, r: &Reporter) -> Result<String> {
-    r.step(format!("Downloading Gin {}", release.tag));
+    r.step(format!("Downloading {}", release.tag));
     let last = AtomicU64::new(u64::MAX);
     let name = gin::install(&gin::client(), release, |done, total| {
         let step = done * 200 / total.max(1);

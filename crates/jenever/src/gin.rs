@@ -1,9 +1,11 @@
 //! Downloading and managing Gin builds.
 //!
-//! Gin's CI attaches `gin-<tag>-<upstream>.tar.xz` and its `.sha256` to
-//! every `v*` release of <https://github.com/varappdev/gin>. The tarball
-//! holds one folder, named like the tarball, with an installed Wine
-//! (`bin/wine`, `lib/wine/…`) that runs from wherever it is unpacked.
+//! Releases of <https://github.com/varappdev/gin> are tagged
+//! `gin-<wine version>-<YYYYMMDD>`, with `.1`, `.2`… appended to further
+//! ones on the same day. Gin's CI attaches `<tag>.tar.xz` and its `.sha256`
+//! to each. The tarball holds one folder, named like the tarball, with an
+//! installed Wine (`bin/wine`, `lib/wine/…`) that runs from wherever it is
+//! unpacked.
 
 use std::path::{Path, PathBuf};
 
@@ -67,10 +69,18 @@ pub async fn latest(client: &reqwest::Client) -> Result<Option<Release>> {
         .json()
         .await
         .for_url(&url)?;
-    Ok(releases
+    Ok(newest(releases))
+}
+
+/// The most recently published release with a tarball. GitHub does not
+/// promise to list them in that order.
+fn newest(releases: Vec<GhRelease>) -> Option<Release> {
+    releases
         .into_iter()
         .filter(|r| !r.draft && !r.prerelease)
-        .find_map(release_from))
+        .filter_map(release_from)
+        // All in UTC and in one format, so they compare as text.
+        .max_by(|a, b| a.published_at.cmp(&b.published_at))
 }
 
 fn release_from(r: GhRelease) -> Option<Release> {
@@ -94,7 +104,7 @@ fn release_from(r: GhRelease) -> Option<Release> {
     })
 }
 
-/// Gin builds already unpacked, newest-named last.
+/// Gin builds already unpacked, newest last.
 pub fn installed() -> Vec<String> {
     let Ok(entries) = std::fs::read_dir(Dirs::get().runtimes()) else {
         return Vec::new();
@@ -105,8 +115,25 @@ pub fn installed() -> Vec<String> {
         .filter_map(|e| e.file_name().into_string().ok())
         .filter(|n| !n.starts_with('.'))
         .collect();
-    names.sort();
+    sort_builds(&mut names);
     names
+}
+
+/// Sorts build names from oldest to newest.
+fn sort_builds(names: &mut [String]) {
+    names.sort_by(|a, b| build_date(a).cmp(&build_date(b)).then_with(|| a.cmp(b)));
+}
+
+/// The date a build's name ends in and its number within that day. The Wine
+/// version does not order builds: as text, `12.0-rc3` comes after `12.0-2027…`.
+/// `None`, which sorts first, for names without a date.
+fn build_date(name: &str) -> Option<(u32, u32)> {
+    let (_, suffix) = name.rsplit_once('-')?;
+    let (date, number) = suffix.split_once('.').unwrap_or((suffix, "0"));
+    if date.len() != 8 {
+        return None;
+    }
+    Some((date.parse().ok()?, number.parse().ok()?))
 }
 
 pub fn path(version: &str) -> PathBuf {
@@ -247,18 +274,59 @@ mod tests {
 
     #[test]
     fn picks_the_tarball_and_its_checksum() {
-        let json = r#"{"tag_name":"v1","draft":false,"prerelease":false,"published_at":"2026-12-01T00:00:00Z","assets":[
-            {"name":"gin-v1-wine-11.0.tar.xz.sha256","size":90,"browser_download_url":"https://x/sha"},
-            {"name":"gin-v1-wine-11.0.tar.xz","size":1000,"browser_download_url":"https://x/tar"}]}"#;
+        let json = r#"{"tag_name":"gin-12.0-20270120","draft":false,"prerelease":false,"published_at":"2026-12-01T00:00:00Z","assets":[
+            {"name":"gin-12.0-20270120.tar.xz.sha256","size":90,"browser_download_url":"https://x/sha"},
+            {"name":"gin-12.0-20270120.tar.xz","size":1000,"browser_download_url":"https://x/tar"}]}"#;
         let r = release_from(serde_json::from_str(json).unwrap()).unwrap();
-        assert_eq!(r.name, "gin-v1-wine-11.0");
+        assert_eq!(r.name, "gin-12.0-20270120");
         assert_eq!(r.url, "https://x/tar");
         assert_eq!(r.sha256_url.as_deref(), Some("https://x/sha"));
     }
 
     #[test]
     fn skips_releases_without_a_tarball() {
-        let json = r#"{"tag_name":"v1","draft":false,"prerelease":false,"assets":[]}"#;
+        let json =
+            r#"{"tag_name":"gin-12.0-20270120","draft":false,"prerelease":false,"assets":[]}"#;
         assert!(release_from(serde_json::from_str(json).unwrap()).is_none());
+    }
+
+    #[test]
+    fn newest_release_goes_by_publish_date() {
+        let release = |tag: &str, published: &str, prerelease: bool| GhRelease {
+            tag_name: tag.into(),
+            draft: false,
+            prerelease,
+            published_at: Some(published.into()),
+            assets: vec![GhAsset {
+                name: format!("{tag}.tar.xz"),
+                size: 1,
+                browser_download_url: "https://x/tar".into(),
+            }],
+        };
+        let r = newest(vec![
+            release("gin-12.0-rc3-20261229", "2026-12-29T16:07:47Z", false),
+            release("gin-12.0-20270120", "2027-01-20T12:00:00Z", false),
+            release("gin-12.1-20270201", "2027-02-01T12:00:00Z", true),
+        ])
+        .unwrap();
+        assert_eq!(r.tag, "gin-12.0-20270120");
+        assert!(newest(Vec::new()).is_none());
+    }
+
+    #[test]
+    fn sorts_builds_by_date() {
+        let expected = [
+            "custom-build",
+            "gin-v1-wine-11.0",
+            "gin-12.0-rc3-20261229",
+            "gin-12.0-rc3-20261229.2",
+            "gin-12.0-rc3-20261229.10",
+            "gin-12.0-20270120",
+            "gin-12.2-20270301",
+            "gin-12.10-20270701",
+        ];
+        let mut names: Vec<String> = expected.iter().rev().map(|n| n.to_string()).collect();
+        sort_builds(&mut names);
+        assert_eq!(names, expected);
     }
 }

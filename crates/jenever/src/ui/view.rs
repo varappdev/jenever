@@ -733,7 +733,7 @@ impl App {
                     Some(Ok(Some(r))) => {
                         let have = installed.contains(&r.name);
                         (
-                            format!("{} · {} · {}", r.tag, mb(r.size), r.name),
+                            format!("{} · {}", r.tag, mb(r.size)),
                             if have {
                                 badge("Downloaded", true)
                             } else {

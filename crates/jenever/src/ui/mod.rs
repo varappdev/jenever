@@ -804,7 +804,7 @@ impl App {
                                 Job::Prepare { .. } => None,
                                 Job::UpdateStudio => Some("Roblox Studio is up to date.".into()),
                                 Job::InstallGin(r) => {
-                                    Some(format!("Gin {} is installed and in use.", r.tag))
+                                    Some(format!("{} is installed and in use.", r.tag))
                                 }
                                 Job::InstallWebView2 => Some("WebView2 is installed.".into()),
                                 Job::UpdateDxvk => Some("DXVK is up to date.".into()),
