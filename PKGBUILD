@@ -10,13 +10,13 @@ pkgname=jenever
 pkgver=0.1.0.r16.g9443d57
 pkgrel=1
 pkgdesc='Roblox Studio launcher for Linux'
-arch=('x86_64' 'aarch64')
+arch=('x86_64')
 url='https://github.com/varappdev/jenever'
 license=('MIT OR Apache-2.0' 'OFL-1.1')
 depends=(
-  'gcc-libs'
   'glibc'
   'hicolor-icon-theme'
+  'libgcc'
   'libxkbcommon'
   'vulkan-icd-loader'
   'wayland'
