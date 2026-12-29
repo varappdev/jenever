@@ -30,7 +30,10 @@ pub fn runtime(config: &Config) -> Result<WineRuntime> {
 
 /// The prefix, with the environment every Wine command in it gets.
 pub fn prefix(config: &Config) -> Result<Prefix> {
-    let mut prefix = Prefix::new(&config.prefix, runtime(config)?);
+    // Jenever shows its own progress, so Gin's wineboot need not open a window
+    // when it creates or updates the prefix. Other Wine builds ignore this.
+    let mut prefix =
+        Prefix::new(&config.prefix, runtime(config)?).with_env("WINEBOOT_HIDE_DIALOG", "1");
     if config.wayland {
         // Without DISPLAY nothing can fall back to X11 or XWayland.
         prefix = prefix.without_env("DISPLAY");
